@@ -1,20 +1,20 @@
 {
  "$schema": "node_modules/wrangler/config-schema.json",
- "name": "market",
+ "name": "mypotfolio",
  "main": "./src/worker.ts",
  "compatibility_date": "2026-02-24",
  "compatibility_flags": ["nodejs_compat"],
  "d1_databases": [
   {
    "binding": "DB",
-   "database_name": "us-db",
-   "database_id": "4a950cd0-d039-4fba-accb-b722a6a82038"
+   "database_name": "mypotfolio-db",
+   "database_id": "c3c24789-c616-48ca-ba76-9c04690bb3e8"
   }
  ],
  "r2_buckets": [
   {
-   "binding": "US-media",
-   "bucket_name": "usdollar"
+   "binding": "MEDIA",
+   "bucket_name": "mypotfolio-media"
   }
  ],
  "triggers": {
