@@ -9,101 +9,114 @@ import Base from "../layouts/Base.astro";
 import { getReadingTime } from "../utils/reading-time";
 import { resolveBlogSiteIdentity } from "../utils/site-identity";
 
-const POSTS_LIMIT = 4;
+const SECTION_LIMIT = 6;
 
-// 1. Fetch Posts, Settings, and Dynamic Collections from D1
+// -------------------------------------------------------------
+// 1. Fetch posts per category (server-side where clause)
+//    + total post count for hero metric
+//    + settings
+// -------------------------------------------------------------
 const [
-	{ entries: posts, cacheHint },
-	settings,
+	latestResearchRes,
+	performanceRes,
 	autopsiesRes,
 	strategiesRes,
-	performanceRes
+	methodologyRes,
+	allPostsRes,
+	settings,
 ] = await Promise.all([
 	getEmDashCollection("posts", {
+		where: { category: "latest-research" },
 		orderBy: { published_at: "desc" },
-		limit: POSTS_LIMIT,
+		limit: SECTION_LIMIT,
 	}),
-	getSiteSettings(),
-	getEmDashCollection("autopsies", {
-		orderBy: { created_at: "desc" },
-		limit: 3,
-	}),
-	getEmDashCollection("strategies", {
-		orderBy: { created_at: "asc" },
-		limit: 5,
-	}),
-	getEmDashCollection("performance", {
-		orderBy: { created_at: "desc" },
+	getEmDashCollection("posts", {
+		where: { category: "performance" },
+		orderBy: { published_at: "desc" },
 		limit: 1,
 	}),
+	getEmDashCollection("posts", {
+		where: { category: "strategy-autopsies" },
+		orderBy: { published_at: "desc" },
+		limit: 3,
+	}),
+	getEmDashCollection("posts", {
+		where: { category: "strategy-library" },
+		orderBy: { published_at: "desc" },
+		limit: 5,
+	}),
+	getEmDashCollection("posts", {
+		where: { category: "methodology" },
+		orderBy: { published_at: "desc" },
+		limit: 1,
+	}),
+	getEmDashCollection("posts", { limit: 1 }),
+	getSiteSettings(),
 ]);
 
 const { siteTitle, siteTagline } = resolveBlogSiteIdentity(settings);
 
-if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
+if (Astro.cache?.enabled) Astro.cache.set(latestResearchRes.cacheHint);
 
 // -------------------------------------------------------------
-// DYNAMIC COMPONENT 1: RESEARCH POSTS
+// 2. LATEST RESEARCH CARDS
 // -------------------------------------------------------------
-const entryIds = posts.map((p) => p.data.id);
-const [tagsByEntry, categoriesByEntry] = await Promise.all([
-	getTermsForEntries("posts", entryIds, "tag"),
-	getTermsForEntries("posts", entryIds, "category"),
-]);
+const researchPosts = latestResearchRes.entries;
 
-const livePosts = posts.map((post) => ({
-	id: post.id,
-	title: post.data.title,
-	excerpt: post.data.excerpt || "Institutional quantitative analysis and market perspective.",
-	featured_image: post.data.featured_image,
-	category: (categoriesByEntry.get(post.data.id) ?? [])[0]?.label || "Uncategorized",
-	readingTime: getReadingTime(post.data.content),
-	date: post.data.publishedAt
-		? post.data.publishedAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-		: "Recent",
-}));
+const entryIds = researchPosts.map((p: any) => p.data.id);
+const categoriesByEntry = await getTermsForEntries("posts", entryIds, "category");
 
-const displayCards = livePosts.slice(0, 4);
+const displayCards = researchPosts.map((post: any) => {
+	const cats = categoriesByEntry.get(post.data.id) ?? [];
+	return {
+		id: post.id,
+		title: post.data.title,
+		excerpt: post.data.excerpt || "Institutional quantitative analysis and market perspective.",
+		featured_image: post.data.featured_image,
+		category: cats[0]?.label || "Uncategorized",
+		readingTime: getReadingTime(post.data.content),
+		date: post.data.published_at
+			? new Date(post.data.published_at).toLocaleDateString("en-US", {
+					month: "short", day: "numeric", year: "numeric",
+			  })
+			: "Recent",
+		icon: post.data.cover_icon || "📊",
+	};
+});
 
 // -------------------------------------------------------------
-// DYNAMIC COMPONENT 2: PERFORMANCE METRICS & SVG EQUITY CURVE
+// 3. PERFORMANCE — the latest "performance" post drives stats
 // -------------------------------------------------------------
-const dynamicPerf = (performanceRes.entries[0]?.data as any) || {};
+const perfPost = (performanceRes.entries[0]?.data as any) || null;
+const perfPostId = performanceRes.entries[0]?.id ?? null;
 
-const perfStats = {
-	ytd_return: dynamicPerf.ytd_return || "—",
-	max_drawdown: dynamicPerf.max_drawdown || "—",
-	win_rate: dynamicPerf.win_rate || "—",
-	track_record: dynamicPerf.track_record || "—",
-	curve_points: dynamicPerf.curve_points || "",
-};
+const perfStats = perfPost
+	? {
+			ytd_return: perfPost.ytd_return ?? "—",
+			max_drawdown: perfPost.max_drawdown ?? "—",
+			win_rate: perfPost.win_rate ?? "—",
+			track_record: perfPost.track_record ?? "—",
+			curve_points: perfPost.curve_points ?? "",
+	  }
+	: null;
 
 function generateEquityCurve(pointsStr: string) {
-	const raw = (pointsStr || "0, 8, 16, 14, 22, 29, 27, 36, 44, 52")
-		.split(",")
-		.map((s) => parseFloat(s.trim()))
-		.filter((n) => !isNaN(n));
+	const raw = (pointsStr || "")
+		.split(",").map((s) => parseFloat(s.trim())).filter((n) => !isNaN(n));
 	if (raw.length < 2) {
-		return { path: "M 50 180 L 660 180", area: "M 50 180 L 660 180 L 660 180 L 50 180 Z", endX: 660, endY: 180 };
+		return { path: "M 50 180 L 660 180", area: "", endX: 660, endY: 180 };
 	}
-	const min = Math.min(...raw);
-	const max = Math.max(...raw);
+	const min = Math.min(...raw), max = Math.max(...raw);
 	const range = max - min || 1;
-	const startX = 50;
-	const width = 610;
-	const startY = 180;
-	const height = 130;
+	const startX = 50, width = 610, startY = 180, height = 130;
 	const step = width / (raw.length - 1);
-
 	const coords = raw.map((val, idx) => ({
 		x: startX + idx * step,
 		y: startY - ((val - min) / range) * height,
 	}));
-
 	let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
 	for (let i = 1; i < coords.length; i++) {
-		const prev = coords[i - 1];
-		const curr = coords[i];
+		const prev = coords[i - 1], curr = coords[i];
 		const midX = (prev.x + curr.x) / 2;
 		d += ` Q ${prev.x.toFixed(1)} ${prev.y.toFixed(1)}, ${midX.toFixed(1)} ${((prev.y + curr.y) / 2).toFixed(1)} T ${curr.x.toFixed(1)} ${curr.y.toFixed(1)}`;
 	}
@@ -111,19 +124,16 @@ function generateEquityCurve(pointsStr: string) {
 	const area = `${d} L ${end.x.toFixed(1)} ${startY} L ${startX} ${startY} Z`;
 	return { path: d, area, endX: end.x, endY: end.y };
 }
-const equityCurve = generateEquityCurve(perfStats.curve_points);
+const equityCurve = perfStats ? generateEquityCurve(perfStats.curve_points) : null;
 
 // -------------------------------------------------------------
-// DYNAMIC COMPONENT 3: STRATEGY AUTOPSIES & SPARKLINE GENERATOR
+// 4. AUTOPSIES — each "strategy-autopsies" post becomes a card
 // -------------------------------------------------------------
 function generateSparkline(pointsStr: string, width = 160, height = 45): string {
 	const raw = (pointsStr || "")
-		.split(",")
-		.map((s) => parseFloat(s.trim()))
-		.filter((n) => !isNaN(n));
+		.split(",").map((s) => parseFloat(s.trim())).filter((n) => !isNaN(n));
 	if (raw.length < 2) return "M 5 25 L 155 25";
-	const min = Math.min(...raw);
-	const max = Math.max(...raw);
+	const min = Math.min(...raw), max = Math.max(...raw);
 	const range = max - min || 1;
 	const step = (width - 10) / (raw.length - 1);
 	return raw.map((val, idx) => {
@@ -133,36 +143,50 @@ function generateSparkline(pointsStr: string, width = 160, height = 45): string 
 	}).join(" ");
 }
 
-const displayAutopsies = autopsiesRes.entries.map((e: any) => ({
-	title: e.data.title || "Strategy Review",
-	outcome: e.data.outcome || "Mixed",
-	stat: e.data.stat || e.data.return_pct || "—",
-	points: e.data.sparkline || e.data.points || "",
-	link: e.data.link || `/posts/${e.id}`,
+const displayAutopsies = autopsiesRes.entries.map((post: any) => ({
+	id: post.id,
+	title: post.data.title || "Strategy Review",
+	outcome: post.data.outcome || "Mixed",
+	stat: post.data.stat || post.data.return_pct || "—",
+	points: post.data.sparkline || post.data.points || "",
+	link: `/posts/${post.id}`,
 }));
 
 // -------------------------------------------------------------
-// DYNAMIC COMPONENT 4: STRATEGY LIBRARY
+// 5. STRATEGY LIBRARY — each "strategy-library" post is a pill
 // -------------------------------------------------------------
-const displayStrategies = strategiesRes.entries.map((e: any) => ({
-	name: e.data.name || e.data.title || "Quantitative Strategy",
-	icon: e.data.icon || "📈",
-	status: e.data.status || "Running",
+const displayStrategies = strategiesRes.entries.map((post: any) => ({
+	id: post.id,
+	name: post.data.title || "Quantitative Strategy",
+	icon: post.data.cover_icon || "📈",
+	status: post.data.status || "Running",
 }));
 
-const activeStrategiesCount = displayStrategies.filter((s) =>
+const activeStrategiesCount = displayStrategies.filter((s: any) =>
 	s.status.toLowerCase().includes("run")
 ).length;
+
+// -------------------------------------------------------------
+// 6. METHODOLOGY — the latest "methodology" post
+// -------------------------------------------------------------
+const methodologyPost = (methodologyRes.entries[0]?.data as any) || null;
+const methodologyPostId = methodologyRes.entries[0]?.id ?? null;
+const methodologySteps = methodologyPost?.steps ?? [];
+
+// -------------------------------------------------------------
+// 7. HERO COUNTERS
+// -------------------------------------------------------------
+const totalArticleCount = (allPostsRes as any).total ?? allPostsRes.entries.length;
 ---
 
 <Base title={`${siteTitle || "QuantEdge"} — Quantitative Research & Real Trading Evidence`} description={siteTagline}>
 	<div class="quantedge-page">
+
 		<!-- ========================================================= -->
-		<!-- 1. HERO SECTION (42:58 SPLIT)                             -->
+		<!-- 1. HERO                                                    -->
 		<!-- ========================================================= -->
 		<section class="hero-section">
 			<div class="container hero-grid">
-				<!-- Left Column (42%) -->
 				<div class="hero-content">
 					<h1 class="hero-headline">
 						Quantitative Research.<br />
@@ -182,12 +206,11 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 						</a>
 					</div>
 
-					<!-- 4 Proof Metrics Bar -->
 					<div class="hero-metrics">
 						<div class="metric-item">
 							<span class="metric-icon">📄</span>
 							<div>
-								<div class="metric-val">{posts.length}+</div>
+								<div class="metric-val">{totalArticleCount}+</div>
 								<div class="metric-lbl">Research Articles</div>
 							</div>
 						</div>
@@ -201,7 +224,7 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 						<div class="metric-item">
 							<span class="metric-icon">🏆</span>
 							<div>
-								<div class="metric-val text-positive">{perfStats.ytd_return}</div>
+								<div class="metric-val text-positive">{perfStats?.ytd_return || "—"}</div>
 								<div class="metric-lbl">YTD Return</div>
 							</div>
 						</div>
@@ -215,48 +238,10 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 					</div>
 				</div>
 
-				<!-- Right Column (58%): Interactive Candlestick Chart -->
 				<div class="hero-chart-col">
 					<div class="chart-container">
 						<div class="tradingview-widget-container" id="hero-tv-container">
 							<div class="tradingview-widget-container__widget"></div>
-						</div>
-
-						<!-- Floating Live Signal Badge Card -->
-						<div class="floating-signal-card">
-							<div class="signal-header">
-								<span class="pulse-dot"></span>
-								<span class="signal-title">Live Signal</span>
-							</div>
-							<div class="signal-row">
-								<span class="s-label">Instrument:</span>
-								<span class="s-val">XAU/USD</span>
-							</div>
-							<div class="signal-row">
-								<span class="s-label">Direction:</span>
-								<span class="signal-badge buy">Buy</span>
-							</div>
-							<div class="signal-row">
-								<span class="s-label">Entry:</span>
-								<span class="s-val">2,675.40</span>
-							</div>
-							<div class="signal-row">
-								<span class="s-label">SL:</span>
-								<span class="s-val">2,670.00</span>
-							</div>
-							<div class="signal-row">
-								<span class="s-label">TP:</span>
-								<span class="s-val">2,685.00</span>
-							</div>
-							<div class="signal-divider"></div>
-							<div class="signal-row">
-								<span class="s-label">P/L:</span>
-								<span class="text-positive font-bold">+0.42%</span>
-							</div>
-							<div class="signal-footer">
-								<span>Updated: 2m ago</span>
-								<span>›</span>
-							</div>
 						</div>
 					</div>
 				</div>
@@ -264,7 +249,7 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		</section>
 
 		<!-- ========================================================= -->
-		<!-- 2. MARKET TICKER STRIP                                    -->
+		<!-- 2. MARKET TICKER STRIP (visual — edit values to taste)     -->
 		<!-- ========================================================= -->
 		<section class="ticker-strip">
 			<div class="container ticker-flex">
@@ -302,7 +287,7 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		</section>
 
 		<!-- ========================================================= -->
-		<!-- 3. LATEST RESEARCH (4 EQUAL COLUMNS)                      -->
+		<!-- 3. LATEST RESEARCH — category: latest-research             -->
 		<!-- ========================================================= -->
 		<section class="section-block" id="research">
 			<div class="container">
@@ -312,11 +297,11 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 						<h2 class="section-title">In-Depth Analysis. Real Market Context.</h2>
 						<p class="section-subtitle">Explore our latest research reports, market analysis and quantitative insights.</p>
 					</div>
-					<a href="/posts" class="section-link">View All Research →</a>
+					<a href="/category/latest-research" class="section-link">View All Research →</a>
 				</div>
 
 				{displayCards.length === 0 ? (
-					<p class="empty-state">No research posts published yet.</p>
+					<p class="empty-state">No research posts yet — publish one under the <code>latest-research</code> category.</p>
 				) : (
 					<div class="research-grid">
 						{displayCards.map((card) => (
@@ -328,7 +313,7 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 										</div>
 									) : (
 										<div class="card-thumb placeholder-thumb">
-											<span class="thumb-icon">📊</span>
+											<span class="thumb-icon">{card.icon}</span>
 										</div>
 									)}
 								</a>
@@ -351,79 +336,89 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		</section>
 
 		<!-- ========================================================= -->
-		<!-- 4. PERFORMANCE OVERVIEW (40:60 TWO-COLUMN SPLIT)          -->
+		<!-- 4. PERFORMANCE — category: performance                     -->
 		<!-- ========================================================= -->
 		<section class="section-block bg-surface" id="performance">
 			<div class="container">
-				<div class="performance-grid">
-					<!-- Left Column (40%): Dynamic Stats -->
-					<div class="perf-stats-col">
-						<h2 class="section-title">Performance Overview</h2>
-						<p class="section-subtitle">Transparent performance. Measurable results.</p>
+				{perfStats ? (
+					<div class="performance-grid">
+						<div class="perf-stats-col">
+							<h2 class="section-title">Performance Overview</h2>
+							<p class="section-subtitle">Transparent performance. Measurable results.</p>
 
-						<div class="stats-2x2-grid">
-							<div class="stat-card">
-								<div class="stat-val text-positive">▲ {perfStats.ytd_return}</div>
-								<div class="stat-lbl">YTD Return</div>
+							<div class="stats-2x2-grid">
+								<div class="stat-card">
+									<div class="stat-val text-positive">▲ {perfStats.ytd_return}</div>
+									<div class="stat-lbl">YTD Return</div>
+								</div>
+								<div class="stat-card">
+									<div class="stat-val text-negative">▼ {perfStats.max_drawdown}</div>
+									<div class="stat-lbl">Max Drawdown</div>
+								</div>
+								<div class="stat-card">
+									<div class="stat-val text-primary">🏆 {perfStats.win_rate}</div>
+									<div class="stat-lbl">Win Rate</div>
+								</div>
+								<div class="stat-card">
+									<div class="stat-val text-primary">📅 {perfStats.track_record}</div>
+									<div class="stat-lbl">Track Record</div>
+								</div>
 							</div>
-							<div class="stat-card">
-								<div class="stat-val text-negative">▼ {perfStats.max_drawdown}</div>
-								<div class="stat-lbl">Max Drawdown</div>
-							</div>
-							<div class="stat-card">
-								<div class="stat-val text-primary">🏆 {perfStats.win_rate}</div>
-								<div class="stat-lbl">Win Rate</div>
-							</div>
-							<div class="stat-card">
-								<div class="stat-val text-primary">📅 {perfStats.track_record}</div>
-								<div class="stat-lbl">Track Record</div>
-							</div>
+
+							{perfPostId && (
+								<a href={`/posts/${perfPostId}`} class="btn btn-secondary mt-2">
+									Read Full Performance →
+								</a>
+							)}
 						</div>
 
-						<a href="#autopsies" class="btn btn-secondary mt-2">View Full Performance →</a>
+						<div class="perf-chart-col">
+							<div class="chart-header-legend">
+								<div class="legend-item"><span class="legend-dot strategy-dot"></span> Our Strategy</div>
+								<div class="legend-item"><span class="legend-dot benchmark-dot"></span> Benchmark (SPY)</div>
+							</div>
+
+							<div class="equity-curve-wrapper">
+								<svg viewBox="0 0 700 260" class="equity-svg">
+									<defs>
+										<linearGradient id="stratGrad" x1="0" y1="0" x2="0" y2="1">
+											<stop offset="0%" stop-color="#1688F8" stop-opacity="0.25"></stop>
+											<stop offset="100%" stop-color="#1688F8" stop-opacity="0.0"></stop>
+										</linearGradient>
+									</defs>
+									<line x1="50" y1="40" x2="680" y2="40" stroke="rgba(255,255,255,0.05)" stroke-dasharray="4"></line>
+									<line x1="50" y1="110" x2="680" y2="110" stroke="rgba(255,255,255,0.05)" stroke-dasharray="4"></line>
+									<line x1="50" y1="180" x2="680" y2="180" stroke="rgba(255,255,255,0.05)"></line>
+									<text x="15" y="45" fill="#64748B" font-size="11">60%</text>
+									<text x="15" y="115" fill="#64748B" font-size="11">30%</text>
+									<text x="25" y="185" fill="#64748B" font-size="11">0%</text>
+
+									<path d="M 50 180 Q 150 170, 250 150 T 450 135 T 660 120" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="3 3"></path>
+
+									{equityCurve && (
+										<>
+											<path d={equityCurve.area} fill="url(#stratGrad)"></path>
+											<path d={equityCurve.path} fill="none" stroke="#1688F8" stroke-width="2.5"></path>
+											<circle cx={equityCurve.endX} cy={equityCurve.endY} r="4.5" fill="#1688F8"></circle>
+										</>
+									)}
+								</svg>
+								<div class="equity-final-badge">{perfStats.ytd_return}</div>
+							</div>
+
+							<div class="chart-x-axis">
+								<span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span>
+							</div>
+						</div>
 					</div>
-
-					<!-- Right Column (60%): Dynamic SVG Equity Curve -->
-					<div class="perf-chart-col">
-						<div class="chart-header-legend">
-							<div class="legend-item"><span class="legend-dot strategy-dot"></span> Our Strategy</div>
-							<div class="legend-item"><span class="legend-dot benchmark-dot"></span> Benchmark (SPY)</div>
-						</div>
-
-						<div class="equity-curve-wrapper">
-							<svg viewBox="0 0 700 260" class="equity-svg">
-								<defs>
-									<linearGradient id="stratGrad" x1="0" y1="0" x2="0" y2="1">
-										<stop offset="0%" stop-color="#1688F8" stop-opacity="0.25"></stop>
-										<stop offset="100%" stop-color="#1688F8" stop-opacity="0.0"></stop>
-									</linearGradient>
-								</defs>
-								<line x1="50" y1="40" x2="680" y2="40" stroke="rgba(255,255,255,0.05)" stroke-dasharray="4"></line>
-								<line x1="50" y1="110" x2="680" y2="110" stroke="rgba(255,255,255,0.05)" stroke-dasharray="4"></line>
-								<line x1="50" y1="180" x2="680" y2="180" stroke="rgba(255,255,255,0.05)"></line>
-								<text x="15" y="45" fill="#64748B" font-size="11">60%</text>
-								<text x="15" y="115" fill="#64748B" font-size="11">30%</text>
-								<text x="25" y="185" fill="#64748B" font-size="11">0%</text>
-
-								<path d="M 50 180 Q 150 170, 250 150 T 450 135 T 660 120" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="3 3"></path>
-
-								<path d={equityCurve.area} fill="url(#stratGrad)"></path>
-								<path d={equityCurve.path} fill="none" stroke="#1688F8" stroke-width="2.5"></path>
-								<circle cx={equityCurve.endX} cy={equityCurve.endY} r="4.5" fill="#1688F8"></circle>
-							</svg>
-							<div class="equity-final-badge">{perfStats.ytd_return}</div>
-						</div>
-
-						<div class="chart-x-axis">
-							<span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span>
-						</div>
-					</div>
-				</div>
+				) : (
+					<p class="empty-state">No performance post yet — publish one under the <code>performance</code> category.</p>
+				)}
 			</div>
 		</section>
 
 		<!-- ========================================================= -->
-		<!-- 5. STRATEGY AUTOPSIES (DYNAMIC CARDS & SPARKLINES)        -->
+		<!-- 5. STRATEGY AUTOPSIES — category: strategy-autopsies       -->
 		<!-- ========================================================= -->
 		<section class="section-block" id="autopsies">
 			<div class="container">
@@ -432,11 +427,11 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 						<h2 class="section-title">Strategy Autopsies</h2>
 						<p class="section-subtitle">Learn from every trade — wins and results.</p>
 					</div>
-					<a href="/posts" class="section-link">View All Reports →</a>
+					<a href="/category/strategy-autopsies" class="section-link">View All Reports →</a>
 				</div>
 
 				{displayAutopsies.length === 0 ? (
-					<p class="empty-state">No strategy reports published yet.</p>
+					<p class="empty-state">No autopsy posts yet — publish one under the <code>strategy-autopsies</code> category.</p>
 				) : (
 					<div class="autopsies-grid">
 						{displayAutopsies.map((item) => {
@@ -467,7 +462,7 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		</section>
 
 		<!-- ========================================================= -->
-		<!-- 6. STRATEGY LIBRARY (DYNAMIC COMPACT CARDS)               -->
+		<!-- 6. STRATEGY LIBRARY — category: strategy-library           -->
 		<!-- ========================================================= -->
 		<section class="section-block bg-surface" id="strategies">
 			<div class="container">
@@ -476,11 +471,11 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 						<h2 class="section-title">Strategy Library</h2>
 						<p class="section-subtitle">Explore our documented strategies and their performance.</p>
 					</div>
-					<a href="/posts" class="section-link">View All Strategies →</a>
+					<a href="/category/strategy-library" class="section-link">View All Strategies →</a>
 				</div>
 
 				{displayStrategies.length === 0 ? (
-					<p class="empty-state">No strategies documented yet.</p>
+					<p class="empty-state">No strategy posts yet — publish one under the <code>strategy-library</code> category.</p>
 				) : (
 					<div class="strategy-library-grid">
 						{displayStrategies.map((strat) => {
@@ -489,13 +484,13 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 							const statusClass = isRunning ? "text-positive" : isReview ? "text-accent" : "text-muted";
 
 							return (
-								<div class="strat-pill-card">
+								<a href={`/posts/${strat.id}`} class="strat-pill-card">
 									<div class="strat-icon">{strat.icon}</div>
 									<div class="strat-details">
 										<div class="strat-name">{strat.name}</div>
 										<div class={`strat-status ${statusClass}`}>● {strat.status}</div>
 									</div>
-								</div>
+								</a>
 							);
 						})}
 					</div>
@@ -504,45 +499,43 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		</section>
 
 		<!-- ========================================================= -->
-		<!-- 7. RESEARCH METHODOLOGY BANNER                            -->
+		<!-- 7. METHODOLOGY — category: methodology                     -->
 		<!-- ========================================================= -->
-		<section class="section-block" id="methodology">
-			<div class="container">
-				<div class="methodology-card">
-					<div class="method-left">
-						<h2 class="method-title">Research Before Conclusions.<br />Evidence Before Predictions.</h2>
-						<p class="method-desc">
-							A disciplined research process combining data, quantitative models, and real-world market conditions.
-						</p>
-					</div>
+		{methodologyPost && (
+			<section class="section-block" id="methodology">
+				<div class="container">
+					<div class="methodology-card">
+						<div class="method-left">
+							<h2 class="method-title">
+								{methodologyPost.title || "Research Before Conclusions."}<br />
+								<span class="text-accent">{methodologyPost.subtitle || "Evidence Before Predictions."}</span>
+							</h2>
+							<p class="method-desc">{methodologyPost.excerpt}</p>
+							{methodologyPostId && (
+								<a href={`/posts/${methodologyPostId}`} class="section-link" style="margin-top:16px;display:inline-block;">
+									Read Methodology →
+								</a>
+							)}
+						</div>
 
-					<div class="method-steps">
-						<div class="step-box">
-							<div class="step-num">1</div>
-							<div class="step-name">Data Collection</div>
-						</div>
-						<span class="step-arrow">→</span>
-						<div class="step-box">
-							<div class="step-num">2</div>
-							<div class="step-name">Analysis</div>
-						</div>
-						<span class="step-arrow">→</span>
-						<div class="step-box">
-							<div class="step-num">3</div>
-							<div class="step-name">Validation</div>
-						</div>
-						<span class="step-arrow">→</span>
-						<div class="step-box">
-							<div class="step-num">4</div>
-							<div class="step-name">Reporting</div>
+						<div class="method-steps">
+							{methodologySteps.map((step: any, i: number) => (
+								<>
+									<div class="step-box">
+										<div class="step-num">{i + 1}</div>
+										<div class="step-name">{step.name}</div>
+									</div>
+									{i < methodologySteps.length - 1 && <span class="step-arrow">→</span>}
+								</>
+							))}
 						</div>
 					</div>
 				</div>
-			</div>
-		</section>
+			</section>
+		)}
 
 		<!-- ========================================================= -->
-		<!-- 8. NEWSLETTER SUBSCRIPTION STRIP                          -->
+		<!-- 8. NEWSLETTER STRIP                                        -->
 		<!-- ========================================================= -->
 		<section class="section-block bg-surface" id="subscribe">
 			<div class="container">
@@ -564,7 +557,7 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		</section>
 	</div>
 
-	<!-- ⚡ SAFE TRADINGVIEW HERO WIDGET INJECTOR -->
+	<!-- ⚡ TradingView hero chart -->
 	<script is:inline>
 		function loadHeroChartWidget() {
 			const box = document.getElementById("hero-tv-container");
@@ -594,7 +587,6 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 				box.appendChild(s);
 			}
 		}
-
 		if (document.readyState === "loading") {
 			document.addEventListener("DOMContentLoaded", loadHeroChartWidget);
 		} else {
@@ -668,18 +660,14 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		border-color: var(--qe-accent);
 	}
 
-	/* 1. HERO SECTION */
-	.hero-section {
-		padding: 56px 0 40px;
-	}
-
+	/* 1. HERO */
+	.hero-section { padding: 56px 0 40px; }
 	.hero-grid {
 		display: grid;
 		grid-template-columns: 42% 58%;
 		gap: 32px;
 		align-items: center;
 	}
-
 	.hero-headline {
 		font-size: clamp(2.3rem, 4vw, 3.25rem);
 		font-weight: 800;
@@ -687,7 +675,6 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		letter-spacing: -0.03em;
 		margin: 0 0 16px;
 	}
-
 	.hero-subtext {
 		font-size: 1.05rem;
 		line-height: 1.6;
@@ -695,41 +682,22 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		margin-bottom: 24px;
 		max-width: 480px;
 	}
-
 	.hero-actions {
 		display: flex;
 		gap: 14px;
 		align-items: center;
 		margin-bottom: 32px;
 	}
-
 	.hero-metrics {
 		display: grid;
 		grid-template-columns: repeat(4, 1fr);
 		gap: 12px;
 		padding-top: 24px;
 	}
-
-	.metric-item {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-	}
-
-	.metric-icon {
-		font-size: 1.15rem;
-	}
-
-	.metric-val {
-		font-size: 14px;
-		font-weight: 700;
-		line-height: 1.2;
-	}
-
-	.metric-lbl {
-		font-size: 10px;
-		color: var(--qe-text-muted);
-	}
+	.metric-item { display: flex; align-items: center; gap: 8px; }
+	.metric-icon { font-size: 1.15rem; }
+	.metric-val { font-size: 14px; font-weight: 700; line-height: 1.2; }
+	.metric-lbl { font-size: 10px; color: var(--qe-text-muted); }
 
 	.chart-container {
 		position: relative;
@@ -740,89 +708,10 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		overflow: hidden;
 		box-shadow: 0 15px 35px rgba(0, 0, 0, 0.4);
 	}
+	.tradingview-widget-container { width: 100%; height: 100%; }
 
-	.tradingview-widget-container {
-		width: 100%;
-		height: 100%;
-	}
-
-	/* Floating Live Signal */
-	.floating-signal-card {
-		position: absolute;
-		top: 14px;
-		right: 14px;
-		width: 175px;
-		background: rgba(16, 34, 58, 0.94);
-		backdrop-filter: blur(8px);
-		border: 1px solid rgba(22, 136, 248, 0.35);
-		border-radius: 8px;
-		padding: 10px 12px;
-		font-size: 11px;
-		z-index: 10;
-		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-	}
-
-	.signal-header {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		margin-bottom: 8px;
-		font-weight: 700;
-		text-transform: uppercase;
-		font-size: 10px;
-		letter-spacing: 0.05em;
-	}
-
-	.pulse-dot {
-		width: 7px;
-		height: 7px;
-		background: var(--qe-positive);
-		border-radius: 50%;
-		box-shadow: 0 0 8px var(--qe-positive);
-	}
-
-	.signal-row {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		margin-bottom: 3px;
-	}
-
-	.s-label { color: var(--qe-text-muted); }
-	.s-val { font-family: monospace; font-weight: 600; color: #ffffff; }
-
-	.signal-badge {
-		padding: 1px 6px;
-		border-radius: 3px;
-		font-weight: 700;
-		font-size: 10px;
-	}
-	.signal-badge.buy {
-		background: rgba(22, 163, 106, 0.15);
-		color: var(--qe-positive);
-		border: 1px solid var(--qe-positive);
-	}
-
-	.signal-divider {
-		height: 1px;
-		background: rgba(255, 255, 255, 0.08);
-		margin: 5px 0;
-	}
-
-	.signal-footer {
-		display: flex;
-		justify-content: space-between;
-		font-size: 9px;
-		color: var(--qe-text-muted);
-		margin-top: 5px;
-	}
-
-	/* 2. TICKER STRIP */
-	.ticker-strip {
-		background: #0B192C;
-		padding: 12px 0;
-	}
-
+	/* 2. TICKER */
+	.ticker-strip { background: #0B192C; padding: 12px 0; }
 	.ticker-flex {
 		display: flex;
 		justify-content: space-between;
@@ -831,29 +720,19 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		gap: 16px;
 		font-size: 12px;
 	}
-
-	.ticker-item {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-	}
-
+	.ticker-item { display: flex; align-items: center; gap: 8px; }
 	.t-sym { font-weight: 700; }
 	.t-price { font-family: monospace; color: #ffffff; }
 	.t-change { font-weight: 600; }
 
 	/* 3. LATEST RESEARCH */
-	.section-block {
-		padding: 64px 0;
-	}
-
+	.section-block { padding: 64px 0; }
 	.section-heading-bar {
 		display: flex;
 		justify-content: space-between;
 		align-items: flex-end;
 		margin-bottom: 32px;
 	}
-
 	.section-tag {
 		font-size: 11px;
 		font-weight: 700;
@@ -863,20 +742,17 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		display: block;
 		margin-bottom: 4px;
 	}
-
 	.section-title {
 		font-size: 1.75rem;
 		font-weight: 800;
 		letter-spacing: -0.02em;
 		margin: 0 0 6px;
 	}
-
 	.section-subtitle {
 		font-size: 13px;
 		color: var(--qe-text-secondary);
 		margin: 0;
 	}
-
 	.section-link {
 		color: var(--qe-accent);
 		font-size: 13px;
@@ -884,13 +760,11 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		text-decoration: none;
 		white-space: nowrap;
 	}
-
 	.research-grid {
 		display: grid;
 		grid-template-columns: repeat(4, 1fr);
 		gap: 20px;
 	}
-
 	.research-card {
 		background: var(--qe-surface);
 		border-radius: 10px;
@@ -899,42 +773,27 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		flex-direction: column;
 		transition: transform 0.2s;
 	}
-
-	.research-card:hover {
-		transform: translateY(-2px);
-	}
-
+	.research-card:hover { transform: translateY(-2px); }
 	.card-thumb {
 		height: 190px;
 		width: 100%;
 		overflow: hidden;
 		background: #091728;
 	}
-
-	.card-thumb img {
-		width: 100%;
-		height: 100%;
-		object-fit: cover;
-	}
-
+	.card-thumb img { width: 100%; height: 100%; object-fit: cover; }
 	.placeholder-thumb {
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		background: linear-gradient(135deg, #10223A, #1688F8);
 	}
-
-	.thumb-icon {
-		font-size: 2.5rem;
-	}
-
+	.thumb-icon { font-size: 2.5rem; }
 	.card-body {
 		padding: 18px;
 		display: flex;
 		flex-direction: column;
 		flex-grow: 1;
 	}
-
 	.card-category-pill {
 		align-self: flex-start;
 		font-size: 10px;
@@ -946,12 +805,7 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		padding: 2px 8px;
 		margin-bottom: 10px;
 	}
-
-	.card-title-link {
-		text-decoration: none;
-		color: inherit;
-	}
-
+	.card-title-link { text-decoration: none; color: inherit; }
 	.card-title {
 		font-size: 15px;
 		font-weight: 700;
@@ -962,7 +816,6 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 	}
-
 	.card-summary {
 		font-size: 12px;
 		line-height: 1.5;
@@ -974,7 +827,6 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		overflow: hidden;
 		flex-grow: 1;
 	}
-
 	.card-meta {
 		display: flex;
 		justify-content: space-between;
@@ -983,41 +835,36 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		padding-top: 12px;
 	}
 
-	/* 4. PERFORMANCE SECTION */
+	/* 4. PERFORMANCE */
 	.performance-grid {
 		display: grid;
 		grid-template-columns: 38% 62%;
 		gap: 36px;
 		align-items: center;
 	}
-
 	.stats-2x2-grid {
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		gap: 16px;
 		margin: 24px 0 20px;
 	}
-
 	.stat-card {
 		background: var(--qe-bg);
 		border-radius: 8px;
 		padding: 18px;
 	}
-
 	.stat-val {
 		font-size: 1.6rem;
 		font-weight: 800;
 		margin-bottom: 4px;
 		font-family: monospace;
 	}
-
 	.stat-lbl {
 		font-size: 11px;
 		color: var(--qe-text-muted);
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 	}
-
 	.chart-header-legend {
 		display: flex;
 		justify-content: flex-end;
@@ -1025,21 +872,10 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		font-size: 12px;
 		margin-bottom: 12px;
 	}
-
-	.legend-item {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-	}
-
-	.legend-dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-	}
+	.legend-item { display: flex; align-items: center; gap: 6px; }
+	.legend-dot { width: 8px; height: 8px; border-radius: 50%; }
 	.strategy-dot { background: var(--qe-accent); }
 	.benchmark-dot { background: var(--qe-text-muted); }
-
 	.equity-curve-wrapper {
 		position: relative;
 		width: 100%;
@@ -1047,12 +883,7 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		border-radius: 10px;
 		padding: 16px;
 	}
-
-	.equity-svg {
-		width: 100%;
-		height: 220px;
-	}
-
+	.equity-svg { width: 100%; height: 220px; }
 	.equity-final-badge {
 		position: absolute;
 		right: 28px;
@@ -1065,7 +896,6 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		border-radius: 4px;
 		box-shadow: 0 4px 10px rgba(22, 136, 248, 0.4);
 	}
-
 	.chart-x-axis {
 		display: flex;
 		justify-content: space-between;
@@ -1074,13 +904,12 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		padding: 8px 16px 0;
 	}
 
-	/* 5. STRATEGY AUTOPSIES */
+	/* 5. AUTOPSIES */
 	.autopsies-grid {
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);
 		gap: 24px;
 	}
-
 	.autopsy-card {
 		background: var(--qe-surface);
 		border-radius: 10px;
@@ -1088,7 +917,6 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		display: flex;
 		flex-direction: column;
 	}
-
 	.autopsy-badge {
 		align-self: flex-start;
 		font-size: 10px;
@@ -1098,46 +926,31 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		padding: 2px 8px;
 		margin-bottom: 12px;
 	}
-
 	.badge-stopped {
 		background: var(--qe-negative-bg);
 		color: var(--qe-negative);
 	}
-
 	.badge-profitable {
 		background: var(--qe-positive-bg);
 		color: var(--qe-positive);
 	}
-
 	.badge-mixed {
 		background: rgba(22, 136, 248, 0.12);
 		color: var(--qe-accent);
 	}
-
 	.autopsy-title {
 		font-size: 1.15rem;
 		font-weight: 700;
 		margin: 0 0 6px;
 	}
-
 	.autopsy-stat {
 		font-size: 13px;
 		font-weight: 700;
 		font-family: monospace;
 		margin-bottom: 16px;
 	}
-
-	.sparkline-box {
-		width: 100%;
-		height: 50px;
-		margin-bottom: 16px;
-	}
-
-	.spark-svg {
-		width: 100%;
-		height: 100%;
-	}
-
+	.sparkline-box { width: 100%; height: 50px; margin-bottom: 16px; }
+	.spark-svg { width: 100%; height: 100%; }
 	.autopsy-link {
 		color: var(--qe-accent);
 		font-size: 12px;
@@ -1152,7 +965,6 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		grid-template-columns: repeat(5, 1fr);
 		gap: 16px;
 	}
-
 	.strat-pill-card {
 		background: var(--qe-bg);
 		border-radius: 8px;
@@ -1160,25 +972,16 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		display: flex;
 		align-items: center;
 		gap: 12px;
+		text-decoration: none;
+		transition: border-color 0.2s;
+		border: 1px solid transparent;
 	}
+	.strat-pill-card:hover { border-color: var(--qe-accent); }
+	.strat-icon { font-size: 1.3rem; }
+	.strat-name { font-size: 13px; font-weight: 700; color: #ffffff; }
+	.strat-status { font-size: 10px; font-weight: 600; margin-top: 2px; }
 
-	.strat-icon {
-		font-size: 1.3rem;
-	}
-
-	.strat-name {
-		font-size: 13px;
-		font-weight: 700;
-		color: #ffffff;
-	}
-
-	.strat-status {
-		font-size: 10px;
-		font-weight: 600;
-		margin-top: 2px;
-	}
-
-	/* 7. METHODOLOGY BANNER */
+	/* 7. METHODOLOGY */
 	.methodology-card {
 		background: linear-gradient(135deg, #10223A, #0A1C33);
 		border-radius: 12px;
@@ -1188,31 +991,24 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		gap: 36px;
 		align-items: center;
 	}
-
 	.method-title {
 		font-size: 1.6rem;
 		font-weight: 800;
 		line-height: 1.25;
 		margin: 0 0 12px;
 	}
-
 	.method-desc {
 		font-size: 13px;
 		color: var(--qe-text-secondary);
 		line-height: 1.6;
 		margin: 0;
 	}
-
 	.method-steps {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 	}
-
-	.step-box {
-		text-align: center;
-	}
-
+	.step-box { text-align: center; }
 	.step-num {
 		width: 36px;
 		height: 36px;
@@ -1227,19 +1023,10 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		margin: 0 auto 8px;
 		box-shadow: 0 4px 10px rgba(22, 136, 248, 0.4);
 	}
+	.step-name { font-size: 11px; font-weight: 600; color: var(--qe-text-primary); }
+	.step-arrow { color: var(--qe-text-muted); font-size: 14px; }
 
-	.step-name {
-		font-size: 11px;
-		font-weight: 600;
-		color: var(--qe-text-primary);
-	}
-
-	.step-arrow {
-		color: var(--qe-text-muted);
-		font-size: 14px;
-	}
-
-	/* 8. NEWSLETTER STRIP */
+	/* 8. NEWSLETTER */
 	.newsletter-row {
 		display: flex;
 		justify-content: space-between;
@@ -1247,36 +1034,11 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		padding: 24px 0;
 		gap: 24px;
 	}
-
-	.nl-info {
-		display: flex;
-		align-items: center;
-		gap: 16px;
-	}
-
-	.nl-icon {
-		font-size: 1.8rem;
-	}
-
-	.nl-title {
-		font-size: 1.1rem;
-		font-weight: 700;
-		margin: 0 0 2px;
-	}
-
-	.nl-sub {
-		font-size: 12px;
-		color: var(--qe-text-secondary);
-		margin: 0;
-	}
-
-	.nl-form {
-		display: flex;
-		gap: 10px;
-		width: 100%;
-		max-width: 440px;
-	}
-
+	.nl-info { display: flex; align-items: center; gap: 16px; }
+	.nl-icon { font-size: 1.8rem; }
+	.nl-title { font-size: 1.1rem; font-weight: 700; margin: 0 0 2px; }
+	.nl-sub { font-size: 12px; color: var(--qe-text-secondary); margin: 0; }
+	.nl-form { display: flex; gap: 10px; width: 100%; max-width: 440px; }
 	.nl-input {
 		flex-grow: 1;
 		background: var(--qe-bg);
@@ -1287,69 +1049,29 @@ const activeStrategiesCount = displayStrategies.filter((s) =>
 		color: #ffffff;
 		outline: none;
 	}
-
-	.nl-input:focus {
-		border-color: var(--qe-accent);
-	}
+	.nl-input:focus { border-color: var(--qe-accent); }
 
 	/* RESPONSIVE */
 	@media (max-width: 1024px) {
-		.hero-grid {
-			grid-template-columns: 1fr;
-			gap: 36px;
-		}
-		.research-grid {
-			grid-template-columns: repeat(2, 1fr);
-		}
-		.performance-grid {
-			grid-template-columns: 1fr;
-		}
-		.strategy-library-grid {
-			grid-template-columns: repeat(3, 1fr);
-		}
-		.methodology-card {
-			grid-template-columns: 1fr;
-		}
+		.hero-grid { grid-template-columns: 1fr; gap: 36px; }
+		.research-grid { grid-template-columns: repeat(2, 1fr); }
+		.performance-grid { grid-template-columns: 1fr; }
+		.strategy-library-grid { grid-template-columns: repeat(3, 1fr); }
+		.methodology-card { grid-template-columns: 1fr; }
 	}
-
 	@media (max-width: 768px) {
-		.hero-metrics {
-			grid-template-columns: repeat(2, 1fr);
-		}
-		.ticker-flex {
-			justify-content: center;
-		}
-		.autopsies-grid {
-			grid-template-columns: 1fr;
-		}
-		.strategy-library-grid {
-			grid-template-columns: repeat(2, 1fr);
-		}
-		.newsletter-row {
-			flex-direction: column;
-			align-items: flex-start;
-		}
-		.nl-form {
-			max-width: 100%;
-		}
+		.hero-metrics { grid-template-columns: repeat(2, 1fr); }
+		.ticker-flex { justify-content: center; }
+		.autopsies-grid { grid-template-columns: 1fr; }
+		.strategy-library-grid { grid-template-columns: repeat(2, 1fr); }
+		.newsletter-row { flex-direction: column; align-items: flex-start; }
+		.nl-form { max-width: 100%; }
 	}
-
 	@media (max-width: 640px) {
-		.research-grid {
-			grid-template-columns: 1fr;
-		}
-		.stats-2x2-grid {
-			grid-template-columns: 1fr;
-		}
-		.strategy-library-grid {
-			grid-template-columns: 1fr;
-		}
-		.method-steps {
-			flex-direction: column;
-			gap: 12px;
-		}
-		.step-arrow {
-			transform: rotate(90deg);
-		}
+		.research-grid { grid-template-columns: 1fr; }
+		.stats-2x2-grid { grid-template-columns: 1fr; }
+		.strategy-library-grid { grid-template-columns: 1fr; }
+		.method-steps { flex-direction: column; gap: 12px; }
+		.step-arrow { transform: rotate(90deg); }
 	}
 </style>
