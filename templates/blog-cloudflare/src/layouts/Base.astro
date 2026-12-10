@@ -44,8 +44,24 @@ const {
 } = Astro.props;
 const { siteTitle, siteTagline, siteLogo } = resolveBlogSiteIdentity(await getSiteSettings());
 const fullTitle = title.includes(siteTitle) ? title : `${title} — ${siteTitle}`;
-
 const menu = await getMenu("primary");
+const rawItems = menu?.items ?? [];
+const childMap = new Map();
+const rootItems = [];
+
+rawItems.forEach((item) => {
+	if (item.parentId) {
+		if (!childMap.has(item.parentId)) childMap.set(item.parentId, []);
+		childMap.get(item.parentId).push(item);
+	} else {
+		rootItems.push(item);
+	}
+});
+
+const menuTree = rootItems.map((item) => ({
+	...item,
+	children: item.children || childMap.get(item.id) || [],
+}));
 const socialMenu = await getMenu("social");
 const { entries: pages } = await getEmDashCollection("pages");
 
@@ -97,79 +113,100 @@ const isLoggedIn = !!Astro.locals.user;
 	<body>
 		<EmDashBodyStart page={pageCtx} />
 
-		<!-- 📈 1. LIVE TRADINGVIEW MARKET TICKER TAPE -->
-		<div class="market-ticker-wrapper">
-			<div class="tradingview-widget-container" id="tradingview-ticker-container">
-				<div class="tradingview-widget-container__widget"></div>
+		<!-- 📌 1. STICKY TOP CONTAINER (TICKER + HEADER STICK TOGETHER) -->
+		<div class="sticky-top-bar">
+			<!-- LIVE TICKER TAPE -->
+			<div class="market-ticker-wrapper">
+				<div class="tradingview-widget-container" id="tradingview-ticker-container">
+					<div class="tradingview-widget-container__widget"></div>
+				</div>
 			</div>
-		</div>
 
-		<script is:inline>
-			(function() {
-				const container = document.getElementById('tradingview-ticker-container');
-				if (!container) return;
-				const tvScript = document.createElement('script');
-				tvScript.type = 'text/javascript';
-				tvScript.src = 'https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js';
-				tvScript.async = true;
-				tvScript.innerHTML = JSON.stringify({
-					"symbols": [
-						{ "proName": "FOREXCOM:SPXUSD", "title": "S&P 500" },
-						{ "proName": "FOREXCOM:NSXUSD", "title": "Nasdaq 100" },
-						{ "proName": "FOREXCOM:DJI", "title": "Dow Jones" },
-						{ "proName": "TVC:US10Y", "title": "US 10Y Yield" },
-						{ "proName": "TVC:GOLD", "title": "Gold" },
-						{ "proName": "TVC:USOIL", "title": "Crude Oil" },
-						{ "proName": "BINANCE:BTCUSDT", "title": "Bitcoin" }
-					],
-					"showSymbolLogo": true,
-					"isTransparent": false,
-					"displayMode": "adaptive",
-					"colorTheme": "dark",
-					"locale": "en"
-				});
-				container.appendChild(tvScript);
-			})();
-		</script>
+			<script is:inline>
+				(function() {
+					const container = document.getElementById('tradingview-ticker-container');
+					if (!container || container.querySelector('script')) return;
+					const tvScript = document.createElement('script');
+					tvScript.type = 'text/javascript';
+					tvScript.src = 'https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js';
+					tvScript.async = true;
+					tvScript.innerHTML = JSON.stringify({
+						"symbols": [
+							{ "proName": "FOREXCOM:SPXUSD", "title": "S&P 500" },
+							{ "proName": "FOREXCOM:NSXUSD", "title": "Nasdaq 100" },
+							{ "proName": "FOREXCOM:DJI", "title": "Dow Jones" },
+							{ "proName": "TVC:US10Y", "title": "US 10Y Yield" },
+							{ "proName": "TVC:GOLD", "title": "Gold" },
+							{ "proName": "TVC:USOIL", "title": "Crude Oil" },
+							{ "proName": "BINANCE:BTCUSDT", "title": "Bitcoin" }
+						],
+						"showSymbolLogo": true,
+						"isTransparent": false,
+						"displayMode": "adaptive",
+						"colorTheme": "dark",
+						"locale": "en"
+					});
+					container.appendChild(tvScript);
+				})();
+			</script>
 
-		<!-- 2. MAIN HEADER -->
-		<header class="site-header">
-			<nav class="nav">
-				<a href="/" class="site-title">
-					{siteLogo
-						? <img src={siteLogo.url} alt={siteLogo.alt || siteTitle} class="site-logo-img" />
-						: siteTitle
-					}
-				</a>
-				
-				<div class="nav-right">
-					<LiveSearch
-						placeholder="Search..."
-						class="site-search"
-						inputClass="site-search-input"
-						resultsClass="site-search-results"
-						resultClass="site-search-result"
-						collections={["posts", "pages"]}
-					/>
+			<!-- MAIN HEADER WITH DROPDOWNS & LOCKED SEARCH -->
+			<header class="site-header">
+				<nav class="nav">
+					<a href="/" class="site-title">
+						{siteLogo
+							? <img src={siteLogo.url} alt={siteLogo.alt || siteTitle} class="site-logo-img" />
+							: (siteTitle || "QuantEdge")
+						}
+					</a>
+
+					<!-- Menu links with hover/tap dropdown for child categories -->
 					<div class="nav-links">
 						{
-							menu?.items.map((item) => (
-								<a href={item.url} target={item.target}>
-									{item.label}
-								</a>
+							menuTree.map((item) => (
+								item.children && item.children.length > 0 ? (
+									<div class="nav-dropdown">
+										<a href={item.url || "#"} class="dropdown-trigger">
+											{item.label} <span class="arrow">▾</span>
+										</a>
+										<div class="dropdown-content">
+											{item.children.map((child) => (
+												<a href={child.url} target={child.target}>
+													{child.label}
+												</a>
+											))}
+										</div>
+									</div>
+								) : (
+									<a href={item.url} target={item.target}>
+										{item.label}
+									</a>
+								)
 							))
 						}
 					</div>
-				</div>
-				{
-					isLoggedIn && (
-						<a href="/_emdash/admin" class="nav-admin">
-							Admin
-						</a>
-					)
-				}
-			</nav>
-		</header>
+
+					<!-- Permanent right section: Search is locked so it NEVER disappears -->
+					<div class="nav-right">
+						<LiveSearch
+							placeholder="Search..."
+							class="site-search"
+							inputClass="site-search-input"
+							resultsClass="site-search-results"
+							resultClass="site-search-result"
+							collections={["posts", "pages"]}
+						/>
+						{
+							isLoggedIn && (
+								<a href="/_emdash/admin" class="nav-admin">
+									Admin
+								</a>
+							)
+						}
+					</div>
+				</nav>
+			</header>
+		</div>
 
 		<!-- 3. TOP BANNER AD (Layout-safe, zero whitespace if empty) -->
 		<div class="ad-wrapper-top">
@@ -547,6 +584,125 @@ const isLoggedIn = !!Astro.locals.user;
 		</style>
 
 		<style>
+/* 📌 Sticky Bar: Locks both Ticker & Header to top on scroll */
+			.sticky-top-bar {
+				position: sticky;
+				top: 0;
+				z-index: 1000;
+				width: 100%;
+				background: #071426;
+				box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
+			}
+
+			/* 🔒 Lock search bar from shrinking or disappearing */
+			.nav-right {
+				display: flex;
+				align-items: center;
+				gap: var(--spacing-4);
+				flex-shrink: 0 !important;
+				margin-inline-start: auto;
+			}
+
+			.site-search {
+				min-width: 170px !important;
+				flex-shrink: 0 !important;
+			}
+
+			/* 📂 Parent/Child Dropdown Menus */
+			.nav-dropdown {
+				position: relative;
+				display: inline-block;
+			}
+
+			.dropdown-trigger {
+				display: inline-flex;
+				align-items: center;
+				gap: 4px;
+				cursor: pointer;
+			}
+
+			.arrow {
+				font-size: 9px;
+				opacity: 0.7;
+			}
+
+			.dropdown-content {
+				display: none;
+				position: absolute;
+				top: 100%;
+				left: 0;
+				background: #10223A;
+				border: 1px solid rgba(255, 255, 255, 0.12);
+				border-radius: 8px;
+				padding: 6px 0;
+				min-width: 200px;
+				box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+				z-index: 1100;
+			}
+
+			.nav-dropdown:hover .dropdown-content,
+			.nav-dropdown:focus-within .dropdown-content {
+				display: flex;
+				flex-direction: column;
+			}
+
+			.dropdown-content a {
+				display: block;
+				padding: 8px 16px;
+				font-size: 13px;
+				color: #94A3B8;
+				text-decoration: none;
+				white-space: nowrap;
+				transition: all 0.15s ease;
+			}
+
+			.dropdown-content a:hover {
+				background: #152B4A;
+				color: #1688F8;
+			}
+
+			/* 📱 Mobile Layout Optimization */
+			@media (max-width: 768px) {
+				.nav {
+					padding: 8px 16px;
+					height: auto;
+					flex-wrap: wrap;
+					gap: 10px;
+				}
+
+				.nav-links {
+					order: 3;
+					width: 100%;
+					overflow-x: auto;
+					flex-wrap: nowrap;
+					padding-bottom: 6px;
+					scrollbar-width: none;
+				}
+
+				.nav-links::-webkit-scrollbar {
+					display: none;
+				}
+
+				.nav-links a,
+				.dropdown-trigger {
+					white-space: nowrap;
+					flex-shrink: 0;
+					padding: 4px 10px;
+					background: rgba(255, 255, 255, 0.05);
+					border-radius: 9999px;
+					font-size: 12px;
+				}
+
+				.nav-right {
+					order: 2;
+					margin-inline-start: auto;
+				}
+
+				.site-search {
+					min-width: 130px !important;
+					width: 130px !important;
+				}
+			}
 			/* 📈 Ticker Tape */
 			.market-ticker-wrapper {
 				width: 100%;
