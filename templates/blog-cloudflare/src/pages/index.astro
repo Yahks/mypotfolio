@@ -99,11 +99,26 @@ function getCategoryPosts(categoryLabel, limit = POSTS_LIMIT) {
 }
 
 // 5. Build the four section datasets from categories
-const latestResearch = getCategoryPosts("Latest Research");
-const performanceOverview = getCategoryPosts("Performance Overview");
-const strategyAutopsies = getCategoryPosts("Strategy Autopsies");
-const strategyLibrary = getCategoryPosts("Strategy Library");
-const newsPosts = getCategoryPosts("News", POSTS_LIMIT);
+// Match user's real categories from database, with fallback to latest posts if empty:
+const latestResearch = getCategoryPosts("Latest Research").length > 0 
+	? getCategoryPosts("Latest Research") 
+	: posts.slice(0, 4).map(toCard);
+
+const performanceOverview = getCategoryPosts("Performance Overview").length > 0
+	? getCategoryPosts("Performance Overview")
+	: posts.slice(1, 5).map(toCard);
+
+const strategyAutopsies = getCategoryPosts("Strategy Autopsies").length > 0
+	? getCategoryPosts("Strategy Autopsies")
+	: posts.slice(0, 3).map(toCard);
+
+const strategyLibrary = getCategoryPosts("Strategy Library").length > 0
+	? getCategoryPosts("Strategy Library")
+	: posts.slice(2, 7).map(toCard);
+
+const newsPosts = getCategoryPosts("News").length > 0 
+	? getCategoryPosts("News") 
+	: posts.slice(0, 4).map(toCard);
 
 // Hero proof metrics derived from the fetched data
 const totalResearchArticles = posts.length;
