@@ -77,15 +77,7 @@ function getCategoryPosts(categoryLabel, limit = POSTS_LIMIT) {
 		.replace(/[^a-z0-9]+/g, "-")
 		.replace(/^-+|-+$/g, "");
 
-	let matched = null;
-	for (const [slugKey] of postsByCategorySlug) {
-		if (slugKey === target || slugKey.includes(target)) {
-			matched = slugKey;
-			break;
-		}
-	}
-
-	const raw = matched ? postsByCategorySlug.get(matched) : [];
+	const raw = postsByCategorySlug.get(target) ?? [];
 	return raw
 		.sort(
 			(a, b) =>
@@ -99,25 +91,11 @@ function getCategoryPosts(categoryLabel, limit = POSTS_LIMIT) {
 // =========================================================
 // 5. YOUR EXACT CATEGORY-DRIVEN DATASET LOGIC (LOCKED IN)
 // =========================================================
-const latestResearch = getCategoryPosts("Latest Research").length > 0 
-	? getCategoryPosts("Latest Research") 
-	: posts.slice(0, 4).map(toCard);
-
-const performanceOverview = getCategoryPosts("Performance Overview").length > 0
-	? getCategoryPosts("Performance Overview")
-	: posts.slice(1, 5).map(toCard);
-
-const strategyAutopsies = getCategoryPosts("Strategy Autopsies").length > 0
-	? getCategoryPosts("Strategy Autopsies")
-	: posts.slice(0, 3).map(toCard);
-
-const strategyLibrary = getCategoryPosts("Strategy Library").length > 0
-	? getCategoryPosts("Strategy Library")
-	: posts.slice(2, 7).map(toCard);
-
-const newsPosts = getCategoryPosts("News").length > 0 
-	? getCategoryPosts("News") 
-	: posts.slice(0, 4).map(toCard);
+const latestResearch      = getCategoryPosts("Latest Research");
+const performanceOverview = getCategoryPosts("Performance Overview");
+const strategyAutopsies   = getCategoryPosts("Strategy Autopsies");
+const strategyLibrary     = getCategoryPosts("Strategy Library");
+const newsPosts           = getCategoryPosts("News");
 
 // Hero metrics from real data
 const totalResearchArticles = posts.length;
