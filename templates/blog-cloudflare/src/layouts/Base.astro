@@ -44,6 +44,7 @@ const {
 } = Astro.props;
 const { siteTitle, siteTagline, siteLogo } = resolveBlogSiteIdentity(await getSiteSettings());
 const fullTitle = title.includes(siteTitle) ? title : `${title} — ${siteTitle}`;
+
 const menu = await getMenu("primary");
 const rawItems = menu?.items ?? [];
 const childMap = new Map();
@@ -57,6 +58,11 @@ rawItems.forEach((item) => {
 		rootItems.push(item);
 	}
 });
+
+const menuTree = rootItems.map((item) => ({
+	...item,
+	children: item.children || childMap.get(item.id) || [],
+}));
 
 const menuTree = rootItems.map((item) => ({
 	...item,
@@ -114,54 +120,59 @@ const isLoggedIn = !!Astro.locals.user;
 		<EmDashBodyStart page={pageCtx} />
 
 		<!-- 📌 1. STICKY TOP CONTAINER (TICKER + HEADER STICK TOGETHER) -->
+		<!-- 📌 STICKY TOP BAR: TICKER + HEADER ANCHORED TOGETHER -->
 		<div class="sticky-top-bar">
-			<!-- LIVE TICKER TAPE -->
 			<div class="market-ticker-wrapper">
-				<div class="tradingview-widget-container" id="tradingview-ticker-container">
+				<div class="tradingview-widget-container" id="tv-top-ticker">
 					<div class="tradingview-widget-container__widget"></div>
 				</div>
 			</div>
 
 			<script is:inline>
 				(function() {
-					const container = document.getElementById('tradingview-ticker-container');
-					if (!container || container.querySelector('script')) return;
-					const tvScript = document.createElement('script');
-					tvScript.type = 'text/javascript';
-					tvScript.src = 'https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js';
-					tvScript.async = true;
-					tvScript.innerHTML = JSON.stringify({
-						"symbols": [
-							{ "proName": "FOREXCOM:SPXUSD", "title": "S&P 500" },
-							{ "proName": "FOREXCOM:NSXUSD", "title": "Nasdaq 100" },
-							{ "proName": "FOREXCOM:DJI", "title": "Dow Jones" },
-							{ "proName": "TVC:US10Y", "title": "US 10Y Yield" },
-							{ "proName": "TVC:GOLD", "title": "Gold" },
-							{ "proName": "TVC:USOIL", "title": "Crude Oil" },
-							{ "proName": "BINANCE:BTCUSDT", "title": "Bitcoin" }
-						],
-						"showSymbolLogo": true,
-						"isTransparent": false,
-						"displayMode": "adaptive",
-						"colorTheme": "dark",
-						"locale": "en"
-					});
-					container.appendChild(tvScript);
+					const box = document.getElementById('tv-top-ticker');
+					if (box && !box.querySelector('script')) {
+						const s = document.createElement('script');
+						s.type = 'text/javascript';
+						s.src = 'https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js';
+						s.async = true;
+						s.text = JSON.stringify({
+							"symbols": [
+								{ "proName": "BINANCE:BTCUSDT", "title": "BTC/USD" },
+								{ "proName": "TVC:GOLD", "title": "XAU/USD" },
+								{ "proName": "FX:EURUSD", "title": "EUR/USD" },
+								{ "proName": "FX:GBPUSD", "title": "GBP/USD" },
+								{ "proName": "FOREXCOM:SPXUSD", "title": "S&P 500" },
+								{ "proName": "FOREXCOM:NSXUSD", "title": "Nasdaq 100" },
+								{ "proName": "TVC:US10Y", "title": "US 10Y" }
+							],
+							"showSymbolLogo": true,
+							"isTransparent": false,
+							"displayMode": "adaptive",
+							"colorTheme": "dark",
+							"locale": "en"
+						});
+						box.appendChild(s);
+					}
 				})();
 			</script>
 
-			<!-- MAIN HEADER WITH DROPDOWNS & LOCKED SEARCH -->
 			<header class="site-header">
-				<nav class="nav">
-					<a href="/" class="site-title">
-						{siteLogo
-							? <img src={siteLogo.url} alt={siteLogo.alt || siteTitle} class="site-logo-img" />
-							: (siteTitle || "QuantEdge")
-						}
+				<div class="nav-container">
+					<a href="/" class="brand-logo">
+						<div class="logo-bars">
+							<span class="bar bar-1"></span>
+							<span class="bar bar-2"></span>
+							<span class="bar bar-3"></span>
+						</div>
+						<div class="logo-text">
+							<span class="logo-name">{siteTitle || "QuantEdge"}</span>
+							<span class="logo-tag">Research. Evidence. Performance.</span>
+						</div>
 					</a>
 
-					<!-- Menu links with hover/tap dropdown for child categories -->
-					<div class="nav-links">
+					<nav class="desktop-nav">
+						<a href="/" class="nav-item active">Home</a>
 						{
 							menuTree.map((item) => (
 								item.children && item.children.length > 0 ? (
@@ -169,45 +180,40 @@ const isLoggedIn = !!Astro.locals.user;
 										<a href={item.url || "#"} class="dropdown-trigger">
 											{item.label} <span class="arrow">▾</span>
 										</a>
-										<div class="dropdown-content">
+										<div class="dropdown-box">
 											{item.children.map((child) => (
-												<a href={child.url} target={child.target}>
+												<a href={child.url} target={child.target} class="dropdown-link">
 													{child.label}
 												</a>
 											))}
 										</div>
 									</div>
 								) : (
-									<a href={item.url} target={item.target}>
+									<a href={item.url} target={item.target} class="nav-item">
 										{item.label}
 									</a>
 								)
 							))
 						}
-					</div>
+					</nav>
 
-					<!-- Permanent right section: Search is locked so it NEVER disappears -->
-					<div class="nav-right">
-						<LiveSearch
-							placeholder="Search..."
-							class="site-search"
-							inputClass="site-search-input"
-							resultsClass="site-search-results"
-							resultClass="site-search-result"
-							collections={["posts", "pages"]}
-						/>
-						{
-							isLoggedIn && (
-								<a href="/_emdash/admin" class="nav-admin">
-									Admin
-								</a>
-							)
-						}
+					<!-- Locked Search + Subscribe Button -->
+					<div class="header-right">
+						<div class="search-box-locked">
+							<LiveSearch
+								placeholder="Search research..."
+								class="site-search"
+								inputClass="site-search-input"
+								resultsClass="site-search-results"
+								resultClass="site-search-result"
+								collections={["posts", "pages"]}
+							/>
+						</div>
+						<a href="#subscribe" class="btn-subscribe-header">Subscribe</a>
 					</div>
-				</nav>
+				</div>
 			</header>
 		</div>
-
 <!-- Main Content Slot -->
 		<main>
 			<slot />
