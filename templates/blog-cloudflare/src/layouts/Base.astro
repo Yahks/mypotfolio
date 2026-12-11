@@ -111,7 +111,6 @@ const isLoggedIn = !!Astro.locals.user;
 
 					<!-- Desktop Navigation with Dropdowns -->
 					<nav class="desktop-nav">
-						<a href="/" class="nav-item active">Home</a>
 						{
 							menuTree.map((item) => (
 								item.children && item.children.length > 0 ? (
@@ -135,7 +134,6 @@ const isLoggedIn = !!Astro.locals.user;
 							))
 						}
 					</nav>
-
 					<!-- Locked Search + Subscribe Button -->
 					<div class="header-right">
 						<div class="search-box-locked">
