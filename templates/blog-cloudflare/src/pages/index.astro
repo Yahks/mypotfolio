@@ -12,14 +12,11 @@ import { resolveBlogSiteIdentity } from "../utils/site-identity";
 const POSTS_LIMIT = 4;
 
 const [{ entries: posts, cacheHint }, settings] = await Promise.all([
-	getEmDashCollection("posts", {
-		orderBy: { published_at: "desc" },
-	}),
+	getEmDashCollection("posts", { orderBy: { published_at: "desc" } }),
 	getSiteSettings(),
 ]);
 
 const { siteTitle, siteTagline } = resolveBlogSiteIdentity(settings);
-
 if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
 
 const entryIds = posts.map((p) => p.data.id);
@@ -29,13 +26,20 @@ const [tagsByEntry, categoriesByEntry] = await Promise.all([
 ]);
 
 function toCard(post) {
+	const cat = (categoriesByEntry.get(post.data.id) ?? [])[0];
 	return {
 		id: post.id,
 		title: post.data.title,
-		excerpt: post.data.excerpt || "Institutional quantitative analysis and market perspective.",
+		excerpt:
+			post.data.excerpt ||
+			"Institutional quantitative analysis and market perspective.",
 		featured_image: post.data.featured_image,
-		category: (categoriesByEntry.get(post.data.id) ?? [])[0]?.label || "Market Analysis",
-		categorySlug: (categoriesByEntry.get(post.data.id) ?? [])[0]?.slug || "",
+		category: cat?.label || "Uncategorized",
+		categorySlug: cat?.slug || "",
+		tags: (tagsByEntry.get(post.data.id) ?? []).map((t) => ({
+			slug: t.slug,
+			label: t.label,
+		})),
 		readingTime: getReadingTime(post.data.content),
 		date: post.data.publishedAt
 			? post.data.publishedAt.toLocaleDateString("en-US", {
@@ -47,55 +51,103 @@ function toCard(post) {
 	};
 }
 
-// Fallback Mockup Cards so the site is NEVER empty if 0 posts exist
-const defaultCards = [
-	{
-		id: "fed-policy-impact",
-		title: "Fed Policy: What It Means for Markets",
-		excerpt: "A comprehensive look at the Fed's latest decision and its sector impact.",
-		category: "Market Analysis",
-		readingTime: 8,
-		date: "Nov 1, 2026",
-		icon: "📈"
-	},
-	{
-		id: "trend-strategy-autopsy",
-		title: "Trend Strategy Autopsy: -2.3% Drawdown",
-		excerpt: "Why the systematic trend strategy was stopped out during late-cycle volatility.",
-		category: "Strategy Review",
-		readingTime: 6,
-		date: "Oct 28, 2026",
-		icon: "🥇"
-	},
-	{
-		id: "bitcoin-volatility-levels",
-		title: "Bitcoin Volatility: What Traders Should Know",
-		excerpt: "Key volume profile levels and liquidity clusters across crypto derivative orderbooks.",
-		category: "Crypto Markets",
-		readingTime: 7,
-		date: "Oct 25, 2026",
-		icon: "₿"
-	},
-	{
-		id: "market-outlook-key-levels",
-		title: "Market Outlook & Key Levels",
-		excerpt: "Quantitative models and institutional order flow analysis for the upcoming week.",
-		category: "Quantitative Insights",
-		readingTime: 7,
-		date: "Oct 22, 2026",
-		icon: "🌐"
+const postsByCategorySlug = new Map();
+for (const post of posts) {
+	for (const cat of categoriesByEntry.get(post.data.id) ?? []) {
+		if (!postsByCategorySlug.has(cat.slug)) {
+			postsByCategorySlug.set(cat.slug, []);
+		}
+		postsByCategorySlug.get(cat.slug).push(post);
 	}
-];
+}
 
-const liveCards = posts.map(toCard);
-const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defaultCards;
+function getCategoryPosts(categoryLabel, limit = POSTS_LIMIT) {
+	const target = categoryLabel
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-+|-+$/g, "");
+
+	let matched = null;
+	for (const [slugKey] of postsByCategorySlug) {
+		if (slugKey === target || slugKey.includes(target)) {
+			matched = slugKey;
+			break;
+		}
+	}
+
+	const raw = matched ? postsByCategorySlug.get(matched) : [];
+	return raw
+		.sort(
+			(a, b) =>
+				(b.data.publishedAt?.getTime?.() ?? 0) -
+				(a.data.publishedAt?.getTime?.() ?? 0),
+		)
+		.slice(0, limit)
+		.map(toCard);
+}
+
+function pick(categoryLabel, fallbackStart = 0, limit = POSTS_LIMIT) {
+	const found = getCategoryPosts(categoryLabel, limit);
+	return found.length
+		? found
+		: posts.slice(fallbackStart, fallbackStart + limit).map(toCard);
+}
+
+const latestResearch      = pick("Latest Research",      0, 4);
+const performanceOverview = pick("Performance Overview", 4, 4);
+const strategyAutopsies   = pick("Strategy Autopsies",   8, 3);
+const strategyLibrary     = pick("Strategy Library",    11, 7);
+const newsPosts           = pick("News",               18, 4);
+
+const totalResearchArticles = posts.length;
+const uniqueCategories = new Set(
+	[...categoriesByEntry.values()].flat().map((c) => c.slug),
+).size;
+
+const PostCard = ({ card, placeholderIcon = "📊" }) => (
+	<article class="research-card">
+		<a href={`/posts/${card.id}`} class="card-img-link">
+			{card.featured_image ? (
+				<div class="card-thumb">
+					<Image image={card.featured_image} />
+				</div>
+			) : (
+				<div class="card-thumb placeholder-thumb">
+					<span class="thumb-icon">{placeholderIcon}</span>
+				</div>
+			)}
+		</a>
+		<div class="card-body">
+			<div class="card-category-pill">{card.category}</div>
+			<a href={`/posts/${card.id}`} class="card-title-link">
+				<h3 class="card-title">{card.title}</h3>
+			</a>
+			<p class="card-summary">{card.excerpt}</p>
+			<div class="card-meta">
+				<span>📅 {card.date}</span>
+				<span>⏱ {card.readingTime} min read</span>
+			</div>
+		</div>
+	</article>
+);
+
+const SectionHeading = ({ tag, title, subtitle, href, linkLabel = "View All →" }) => (
+	<div class="section-heading-bar">
+		<div>
+			{tag && <span class="section-tag">{tag}</span>}
+			<h2 class="section-title">{title}</h2>
+			<p class="section-subtitle">{subtitle}</p>
+		</div>
+		{href && <a href={href} class="section-link">{linkLabel}</a>}
+	</div>
+);
 ---
 
-<Base title={`${siteTitle || "QuantEdge"} — Quantitative Research & Real Trading Evidence`} description={siteTagline}>
+<Base
+	title={`${siteTitle || "QuantEdge"} — Quantitative Research & Real Trading Evidence`}
+	description={siteTagline}
+>
 	<div class="quantedge-page">
-		<!-- ========================================================= -->
-		<!-- 1. HERO SECTION (42:58 SPLIT)                             -->
-		<!-- ========================================================= -->
 		<section class="hero-section">
 			<div class="container hero-grid">
 				<div class="hero-content">
@@ -104,7 +156,8 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 						<span class="text-accent">Real Trading Evidence.</span>
 					</h1>
 					<p class="hero-subtext">
-						Independent analysis, proven strategies, and a transparent track record you can verify.
+						Independent analysis, proven strategies, and a transparent
+						track record you can verify.
 					</p>
 
 					<div class="hero-actions">
@@ -112,7 +165,11 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 							Explore Research <span>→</span>
 						</a>
 						<a href="#performance" class="btn btn-secondary">
-							<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"></path><path d="M18 9l-5 5-4-4-6 6"></path></svg>
+							<svg width="15" height="15" viewBox="0 0 24 24" fill="none"
+								stroke="currentColor" stroke-width="2">
+								<path d="M3 3v18h18"></path>
+								<path d="M18 9l-5 5-4-4-6 6"></path>
+							</svg>
 							View Performance
 						</a>
 					</div>
@@ -121,22 +178,22 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 						<div class="metric-item">
 							<span class="metric-icon">📄</span>
 							<div>
-								<div class="metric-val">{posts.length > 0 ? `${posts.length}+` : "148+"}</div>
+								<div class="metric-val">{totalResearchArticles}+</div>
 								<div class="metric-lbl">Research Articles</div>
 							</div>
 						</div>
 						<div class="metric-item">
 							<span class="metric-icon">📡</span>
 							<div>
-								<div class="metric-val">6</div>
-								<div class="metric-lbl">Active Strategies</div>
+								<div class="metric-val">{strategyLibrary.length}</div>
+								<div class="metric-lbl">Live Strategies</div>
 							</div>
 						</div>
 						<div class="metric-item">
-							<span class="metric-icon">🏆</span>
+							<span class="metric-icon">🗂</span>
 							<div>
-								<div class="metric-val text-positive">+18.7%</div>
-								<div class="metric-lbl">YTD Return</div>
+								<div class="metric-val">{uniqueCategories}</div>
+								<div class="metric-lbl">Categories</div>
 							</div>
 						</div>
 						<div class="metric-item">
@@ -154,277 +211,124 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 						<div class="tradingview-widget-container" id="hero-tv-container">
 							<div class="tradingview-widget-container__widget"></div>
 						</div>
-
-						<!-- Floating Live Signal Card Overlay -->
-						<div class="floating-signal-card">
-							<div class="signal-header">
-								<span class="pulse-dot"></span>
-								<span class="signal-title">Live Signal</span>
-							</div>
-							<div class="signal-row">
-								<span class="s-label">Instrument:</span>
-								<span class="s-val">XAU/USD</span>
-							</div>
-							<div class="signal-row">
-								<span class="s-label">Direction:</span>
-								<span class="signal-badge buy">Buy</span>
-							</div>
-							<div class="signal-row">
-								<span class="s-label">Entry:</span>
-								<span class="s-val">2,675.40</span>
-							</div>
-							<div class="signal-row">
-								<span class="s-label">SL / TP:</span>
-								<span class="s-val">2,670 / 2,685</span>
-							</div>
-							<div class="signal-divider"></div>
-							<div class="signal-row">
-								<span class="s-label">P/L:</span>
-								<span class="text-positive font-bold">+0.42%</span>
-							</div>
-						</div>
 					</div>
 				</div>
 			</div>
 		</section>
 
-		<!-- ========================================================= -->
-		<!-- 2. LATEST RESEARCH (4 EQUAL COLUMNS)                      -->
-		<!-- ========================================================= -->
 		<section class="section-block" id="research">
 			<div class="container">
-				<div class="section-heading-bar">
-					<div>
-						<span class="section-tag">Latest Research</span>
-						<h2 class="section-title">In-Depth Analysis. Real Market Context.</h2>
-						<p class="section-subtitle">Explore our latest research reports, market analysis and quantitative insights.</p>
-					</div>
-					<a href="/posts" class="section-link">View All Research →</a>
-				</div>
-
-				<div class="research-grid">
-					{displayResearchCards.map((card) => (
-						<article class="research-card">
-							<a href={`/posts/${card.id}`} class="card-img-link">
-								{card.featured_image ? (
-									<div class="card-thumb">
-										<Image image={card.featured_image} />
-									</div>
-								) : (
-									<div class="card-thumb placeholder-thumb">
-										<span class="thumb-icon">{card.icon || "📊"}</span>
-									</div>
-								)}
-							</a>
-							<div class="card-body">
-								<div class="card-category-pill">{card.category}</div>
-								<a href={`/posts/${card.id}`} class="card-title-link">
-									<h3 class="card-title">{card.title}</h3>
-								</a>
-								<p class="card-summary">{card.excerpt}</p>
-								<div class="card-meta">
-									<span>📅 {card.date}</span>
-									<span>⏱ {card.readingTime} min read</span>
-								</div>
-							</div>
-						</article>
-					))}
-				</div>
+				<SectionHeading
+					tag="Latest Research"
+					title="In-Depth Analysis. Real Market Context."
+					subtitle="Explore our latest research reports, market analysis and quantitative insights."
+					href={`/category/${latestResearch[0]?.categorySlug || "latest-research"}`}
+					linkLabel="View All Research →"
+				/>
+				{
+					latestResearch.length === 0 ? (
+						<p class="empty-state">No research posts published yet.</p>
+					) : (
+						<div class="research-grid">
+							{latestResearch.map((card) => (
+								<PostCard card={card} placeholderIcon="📊" />
+							))}
+						</div>
+					)
+				}
 			</div>
 		</section>
 
-		<!-- ========================================================= -->
-		<!-- 3. PERFORMANCE OVERVIEW (40:60 TWO-COLUMN SPLIT)          -->
-		<!-- ========================================================= -->
 		<section class="section-block bg-surface" id="performance">
 			<div class="container">
-				<div class="performance-grid">
-					<!-- Left Column (40%) -->
-					<div class="perf-stats-col">
-						<span class="section-tag">Performance Overview</span>
-						<h2 class="section-title">Transparent Performance. Measurable Results.</h2>
-						<p class="section-subtitle">Track record, drawdowns, and benchmark comparisons from the research desk.</p>
-
-						<div class="stats-2x2-grid">
-							<div class="stat-card">
-								<div class="stat-val text-positive">▲ +18.7%</div>
-								<div class="stat-lbl">YTD Return</div>
-							</div>
-							<div class="stat-card">
-								<div class="stat-val text-negative">▼ -6.1%</div>
-								<div class="stat-lbl">Max Drawdown</div>
-							</div>
-							<div class="stat-card">
-								<div class="stat-val text-primary">🏆 62.4%</div>
-								<div class="stat-lbl">Win Rate</div>
-							</div>
-							<div class="stat-card">
-								<div class="stat-val text-primary">📅 1.8 Years</div>
-								<div class="stat-lbl">Track Record</div>
-							</div>
+				<SectionHeading
+					tag="Performance Overview"
+					title="Transparent Performance. Measurable Results."
+					subtitle="Track record, drawdowns, and benchmark comparisons from the research desk."
+					href={`/category/${performanceOverview[0]?.categorySlug || "performance-overview"}`}
+					linkLabel="View All Reports →"
+				/>
+				{
+					performanceOverview.length === 0 ? (
+						<p class="empty-state">No performance reports published yet.</p>
+					) : (
+						<div class="research-grid">
+							{performanceOverview.map((card) => (
+								<PostCard card={card} placeholderIcon="📈" />
+							))}
 						</div>
-
-						<a href="#autopsies" class="btn btn-secondary mt-2">View Full Performance →</a>
-					</div>
-
-					<!-- Right Column (60%): Interactive Equity Curve -->
-					<div class="perf-chart-col">
-						<div class="chart-header-legend">
-							<div class="legend-item"><span class="legend-dot strategy-dot"></span> Our Strategy</div>
-							<div class="legend-item"><span class="legend-dot benchmark-dot"></span> Benchmark (SPY)</div>
-						</div>
-
-						<div class="equity-curve-wrapper">
-							<svg viewBox="0 0 700 260" class="equity-svg">
-								<defs>
-									<linearGradient id="stratGrad" x1="0" y1="0" x2="0" y2="1">
-										<stop offset="0%" stop-color="#1688F8" stop-opacity="0.25"></stop>
-										<stop offset="100%" stop-color="#1688F8" stop-opacity="0.0"></stop>
-									</linearGradient>
-								</defs>
-								<line x1="50" y1="40" x2="680" y2="40" stroke="rgba(255,255,255,0.05)" stroke-dasharray="4"></line>
-								<line x1="50" y1="110" x2="680" y2="110" stroke="rgba(255,255,255,0.05)" stroke-dasharray="4"></line>
-								<line x1="50" y1="180" x2="680" y2="180" stroke="rgba(255,255,255,0.05)"></line>
-								<text x="15" y="45" fill="#64748B" font-size="11">60%</text>
-								<text x="15" y="115" fill="#64748B" font-size="11">30%</text>
-								<text x="25" y="185" fill="#64748B" font-size="11">0%</text>
-
-								<path d="M 50 180 Q 150 170, 250 150 T 450 135 T 660 120" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="3 3"></path>
-								<path d="M 50 180 Q 120 165, 200 130 T 360 105 T 520 75 T 660 50 L 660 180 L 50 180 Z" fill="url(#stratGrad)"></path>
-								<path d="M 50 180 Q 120 165, 200 130 T 360 105 T 520 75 T 660 50" fill="none" stroke="#1688F8" stroke-width="2.5"></path>
-								<circle cx="660" cy="50" r="4.5" fill="#1688F8"></circle>
-							</svg>
-							<div class="equity-final-badge">+18.7%</div>
-						</div>
-
-						<div class="chart-x-axis">
-							<span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span>
-						</div>
-					</div>
-				</div>
+					)
+				}
 			</div>
 		</section>
 
-		<!-- ========================================================= -->
-		<!-- 4. STRATEGY AUTOPSIES (3 EQUAL COLUMNS)                   -->
-		<!-- ========================================================= -->
 		<section class="section-block" id="autopsies">
 			<div class="container">
-				<div class="section-heading-bar">
-					<div>
-						<h2 class="section-title">Strategy Autopsies</h2>
-						<p class="section-subtitle">Learn from every trade — documented execution, wins, and stopped-out lessons.</p>
-					</div>
-					<a href="/category/strategy-review" class="section-link">View All Reports →</a>
-				</div>
-
-				<div class="autopsies-grid">
-					<div class="autopsy-card">
-						<div class="autopsy-badge badge-stopped">Stopped Out</div>
-						<h3 class="autopsy-title">Week 43: Trend Strategy</h3>
-						<div class="autopsy-stat text-negative">Drawdown: -2.3%</div>
-						<div class="sparkline-box">
-							<svg viewBox="0 0 160 45" class="spark-svg">
-								<path d="M 5 15 L 35 22 L 65 18 L 95 30 L 125 25 L 155 38" fill="none" stroke="#E5484D" stroke-width="2"></path>
-							</svg>
+				<SectionHeading
+					title="Strategy Autopsies"
+					subtitle="Learn from every trade — wins and results."
+					href={`/category/${strategyAutopsies[0]?.categorySlug || "strategy-autopsies"}`}
+					linkLabel="View All Reports →"
+				/>
+				{
+					strategyAutopsies.length === 0 ? (
+						<p class="empty-state">No strategy reports published yet.</p>
+					) : (
+						<div class="autopsies-grid">
+							{strategyAutopsies.map((card) => (
+								<div class="autopsy-card">
+									<div class="autopsy-badge badge-mixed">
+										{card.category}
+									</div>
+									<h3 class="autopsy-title">{card.title}</h3>
+									<p class="card-summary">{card.excerpt}</p>
+									<div class="autopsy-meta">
+										<span>📅 {card.date}</span>
+										<span>⏱ {card.readingTime} min read</span>
+									</div>
+									<a href={`/posts/${card.id}`} class="autopsy-link">
+										Read Full Report →
+									</a>
+								</div>
+							))}
 						</div>
-						<a href="/posts" class="autopsy-link">Read Full Report →</a>
-					</div>
-
-					<div class="autopsy-card">
-						<div class="autopsy-badge badge-profitable">Profitable</div>
-						<h3 class="autopsy-title">Week 42: Mean Reversion</h3>
-						<div class="autopsy-stat text-positive">Return: +2.1%</div>
-						<div class="sparkline-box">
-							<svg viewBox="0 0 160 45" class="spark-svg">
-								<path d="M 5 35 L 35 30 L 65 24 L 95 28 L 125 15 L 155 8" fill="none" stroke="#16A36A" stroke-width="2"></path>
-							</svg>
-						</div>
-						<a href="/posts" class="autopsy-link">Read Full Report →</a>
-					</div>
-
-					<div class="autopsy-card">
-						<div class="autopsy-badge badge-mixed">Mixed</div>
-						<h3 class="autopsy-title">Week 41: Grid Strategy</h3>
-						<div class="autopsy-stat text-accent">Return: +0.4%</div>
-						<div class="sparkline-box">
-							<svg viewBox="0 0 160 45" class="spark-svg">
-								<path d="M 5 28 L 35 20 L 65 26 L 95 18 L 125 22 L 155 16" fill="none" stroke="#1688F8" stroke-width="2"></path>
-							</svg>
-						</div>
-						<a href="/posts" class="autopsy-link">Read Full Report →</a>
-					</div>
-				</div>
+					)
+				}
 			</div>
 		</section>
 
-		<!-- ========================================================= -->
-		<!-- 5. STRATEGY LIBRARY (5 COMPACT CARDS)                     -->
-		<!-- ========================================================= -->
 		<section class="section-block bg-surface" id="strategies">
 			<div class="container">
-				<div class="section-heading-bar">
-					<div>
-						<h2 class="section-title">Strategy Library</h2>
-						<p class="section-subtitle">Explore our documented quantitative algorithms and live status.</p>
-					</div>
-					<a href="/posts" class="section-link">View All Strategies →</a>
-				</div>
-
-				<div class="strategy-library-grid">
-					<div class="strat-pill-card">
-						<div class="strat-icon">📈</div>
-						<div class="strat-details">
-							<div class="strat-name">Trend Following</div>
-							<div class="strat-status text-positive">● Running</div>
+				<SectionHeading
+					title="Strategy Library"
+					subtitle="Explore our documented strategies and their performance."
+					href={`/category/${strategyLibrary[0]?.categorySlug || "strategy-library"}`}
+					linkLabel="View All Strategies →"
+				/>
+				{
+					strategyLibrary.length === 0 ? (
+						<p class="empty-state">No strategies documented yet.</p>
+					) : (
+						<div class="research-grid">
+							{strategyLibrary.map((card) => (
+								<PostCard card={card} placeholderIcon="🎯" />
+							))}
 						</div>
-					</div>
-
-					<div class="strat-pill-card">
-						<div class="strat-icon">🔄</div>
-						<div class="strat-details">
-							<div class="strat-name">Mean Reversion</div>
-							<div class="strat-status text-positive">● Running</div>
-						</div>
-					</div>
-
-					<div class="strat-pill-card">
-						<div class="strat-icon">⚡</div>
-						<div class="strat-details">
-							<div class="strat-name">Momentum Breakout</div>
-							<div class="strat-status text-accent">● Under Review</div>
-						</div>
-					</div>
-
-					<div class="strat-pill-card">
-						<div class="strat-icon">⊞</div>
-						<div class="strat-details">
-							<div class="strat-name">Grid Execution</div>
-							<div class="strat-status text-positive">● Running</div>
-						</div>
-					</div>
-
-					<div class="strat-pill-card">
-						<div class="strat-icon">📊</div>
-						<div class="strat-details">
-							<div class="strat-name">Volatility Arbitrage</div>
-							<div class="strat-status text-muted">● Paused</div>
-						</div>
-					</div>
-				</div>
+					)
+				}
 			</div>
 		</section>
 
-		<!-- ========================================================= -->
-		<!-- 6. RESEARCH METHODOLOGY BANNER                            -->
-		<!-- ========================================================= -->
 		<section class="section-block" id="methodology">
 			<div class="container">
 				<div class="methodology-card">
 					<div class="method-left">
-						<h2 class="method-title">Research Before Conclusions.<br />Evidence Before Predictions.</h2>
+						<h2 class="method-title">
+							Research Before Conclusions.<br />Evidence Before Predictions.
+						</h2>
 						<p class="method-desc">
-							A disciplined research process combining data, quantitative models, and real-world market conditions.
+							A disciplined research process combining data, quantitative
+							models, and real-world market conditions.
 						</p>
 					</div>
 
@@ -450,12 +354,31 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 						</div>
 					</div>
 				</div>
+
+				<div class="news-heading">
+					<SectionHeading
+						tag="News"
+						title="Latest From the Desk"
+						subtitle="Updates, announcements and market commentary."
+						href={`/category/${newsPosts[0]?.categorySlug || "news"}`}
+						linkLabel="View All News →"
+					/>
+				</div>
+
+				{
+					newsPosts.length === 0 ? (
+						<p class="empty-state">No news published yet.</p>
+					) : (
+						<div class="research-grid">
+							{newsPosts.map((card) => (
+								<PostCard card={card} placeholderIcon="📰" />
+							))}
+						</div>
+					)
+				}
 			</div>
 		</section>
 
-		<!-- ========================================================= -->
-		<!-- 7. NEWSLETTER SUBSCRIPTION STRIP                          -->
-		<!-- ========================================================= -->
 		<section class="section-block bg-surface" id="subscribe">
 			<div class="container">
 				<div class="newsletter-row">
@@ -463,12 +386,18 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 						<div class="nl-icon">✉️</div>
 						<div>
 							<h3 class="nl-title">Stay Ahead of the Research</h3>
-							<p class="nl-sub">Get the latest reports, market insights and strategy updates.</p>
+							<p class="nl-sub">
+								Get the latest reports, market insights and strategy updates.
+							</p>
 						</div>
 					</div>
 
-					<form class="nl-form" onsubmit="event.preventDefault(); alert('Subscribed to Research Desk!');">
-						<input type="email" placeholder="Enter your email address" required class="nl-input" />
+					<form
+						class="nl-form"
+						onsubmit="event.preventDefault(); alert('Subscribed to Research Desk!');"
+					>
+						<input type="email" placeholder="Enter your email address"
+							required class="nl-input" />
 						<button type="submit" class="btn btn-primary">Subscribe</button>
 					</form>
 				</div>
@@ -476,7 +405,6 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		</section>
 	</div>
 
-	<!-- ⚡ SAFE TRADINGVIEW HERO WIDGET INJECTOR -->
 	<script is:inline>
 		function loadHeroChartWidget() {
 			const box = document.getElementById("hero-tv-container");
@@ -486,27 +414,26 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 				s.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
 				s.async = true;
 				s.text = JSON.stringify({
-					"autosize": true,
-					"symbol": "FX:EURUSD",
-					"interval": "60",
-					"timezone": "Etc/UTC",
-					"theme": "dark",
-					"style": "1",
-					"locale": "en",
-					"enable_publishing": false,
-					"backgroundColor": "rgba(16, 34, 58, 1)",
-					"gridColor": "rgba(255, 255, 255, 0.04)",
-					"hide_top_toolbar": false,
-					"hide_legend": false,
-					"save_image": false,
-					"calendar": false,
-					"hide_volume": false,
-					"support_host": "https://www.tradingview.com"
+					autosize: true,
+					symbol: "FX:EURUSD",
+					interval: "60",
+					timezone: "Etc/UTC",
+					theme: "dark",
+					style: "1",
+					locale: "en",
+					enable_publishing: false,
+					backgroundColor: "rgba(16, 34, 58, 1)",
+					gridColor: "rgba(255, 255, 255, 0.04)",
+					hide_top_toolbar: false,
+					hide_legend: false,
+					save_image: false,
+					calendar: false,
+					hide_volume: false,
+					support_host: "https://www.tradingview.com",
 				});
 				box.appendChild(s);
 			}
 		}
-
 		if (document.readyState === "loading") {
 			document.addEventListener("DOMContentLoaded", loadHeroChartWidget);
 		} else {
@@ -528,9 +455,7 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		padding: 0 24px;
 	}
 
-	.bg-surface {
-		background-color: #0B192C;
-	}
+	.bg-surface { background-color: #0b192c; }
 
 	.text-accent { color: var(--qe-accent); }
 	.text-positive { color: var(--qe-positive); }
@@ -539,6 +464,13 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 	.text-muted { color: var(--qe-text-muted); }
 	.font-bold { font-weight: 700; }
 	.mt-2 { margin-top: 0.75rem; }
+
+	.empty-state {
+		text-align: center;
+		color: var(--qe-text-muted);
+		font-size: 14px;
+		padding: 40px 0;
+	}
 
 	.btn {
 		display: inline-flex;
@@ -553,7 +485,6 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		border: none;
 		transition: all 0.2s;
 	}
-
 	.btn-primary {
 		background: var(--qe-accent);
 		color: #ffffff;
@@ -563,28 +494,20 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		background: var(--qe-accent-hover);
 		transform: translateY(-1px);
 	}
-
 	.btn-secondary {
 		background: var(--qe-surface);
 		color: var(--qe-text-primary);
 		border: 1px solid rgba(255, 255, 255, 0.08);
 	}
-	.btn-secondary:hover {
-		border-color: var(--qe-accent);
-	}
+	.btn-secondary:hover { border-color: var(--qe-accent); }
 
-	/* 1. HERO SECTION */
-	.hero-section {
-		padding: 56px 0 40px;
-	}
-
+	.hero-section { padding: 56px 0 40px; }
 	.hero-grid {
 		display: grid;
 		grid-template-columns: 42% 58%;
 		gap: 32px;
 		align-items: center;
 	}
-
 	.hero-headline {
 		font-size: clamp(2.3rem, 4vw, 3.25rem);
 		font-weight: 800;
@@ -592,7 +515,6 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		letter-spacing: -0.03em;
 		margin: 0 0 16px;
 	}
-
 	.hero-subtext {
 		font-size: 1.05rem;
 		line-height: 1.6;
@@ -600,41 +522,22 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		margin-bottom: 24px;
 		max-width: 480px;
 	}
-
 	.hero-actions {
 		display: flex;
 		gap: 14px;
 		align-items: center;
 		margin-bottom: 32px;
 	}
-
 	.hero-metrics {
 		display: grid;
 		grid-template-columns: repeat(4, 1fr);
 		gap: 12px;
 		padding-top: 24px;
 	}
-
-	.metric-item {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-	}
-
-	.metric-icon {
-		font-size: 1.15rem;
-	}
-
-	.metric-val {
-		font-size: 14px;
-		font-weight: 700;
-		line-height: 1.2;
-	}
-
-	.metric-lbl {
-		font-size: 10px;
-		color: var(--qe-text-muted);
-	}
+	.metric-item { display: flex; align-items: center; gap: 8px; }
+	.metric-icon { font-size: 1.15rem; }
+	.metric-val { font-size: 14px; font-weight: 700; line-height: 1.2; }
+	.metric-lbl { font-size: 10px; color: var(--qe-text-muted); }
 
 	.chart-container {
 		position: relative;
@@ -645,78 +548,13 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		overflow: hidden;
 		box-shadow: 0 15px 35px rgba(0, 0, 0, 0.4);
 	}
+	.tradingview-widget-container { width: 100%; height: 100%; }
 
-	.tradingview-widget-container {
-		width: 100%;
-		height: 100%;
-	}
-
-	/* Floating Live Signal */
-	.floating-signal-card {
-		position: absolute;
-		top: 14px;
-		right: 14px;
-		width: 175px;
-		background: rgba(16, 34, 58, 0.94);
-		backdrop-filter: blur(8px);
-		border: 1px solid rgba(22, 136, 248, 0.35);
-		border-radius: 8px;
-		padding: 10px 12px;
-		font-size: 11px;
-		z-index: 10;
-		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-	}
-
-	.signal-header {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		margin-bottom: 8px;
-		font-weight: 700;
-		text-transform: uppercase;
-		font-size: 10px;
-		letter-spacing: 0.05em;
-	}
-
-	.pulse-dot {
-		width: 7px;
-		height: 7px;
-		background: var(--qe-positive);
-		border-radius: 50%;
-		box-shadow: 0 0 8px var(--qe-positive);
-	}
-
-	.signal-row {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		margin-bottom: 3px;
-	}
-
-	.s-label { color: var(--qe-text-muted); }
-	.s-val { font-family: monospace; font-weight: 600; color: #ffffff; }
-
-	.signal-badge {
-		padding: 1px 6px;
-		border-radius: 3px;
-		font-weight: 700;
-		font-size: 10px;
-	}
-	.signal-badge.buy {
-		background: rgba(22, 163, 106, 0.15);
-		color: var(--qe-positive);
-		border: 1px solid var(--qe-positive);
-	}
-
-	.signal-divider {
-		height: 1px;
-		background: rgba(255, 255, 255, 0.08);
-		margin: 5px 0;
-	}
-
-	/* 2. RESEARCH GRID */
-	.section-block {
-		padding: 64px 0;
+	.section-block { padding: 64px 0; }
+	.research-grid {
+		display: grid;
+		grid-template-columns: repeat(4, 1fr);
+		gap: 20px;
 	}
 
 	.section-heading-bar {
@@ -725,7 +563,6 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		align-items: flex-end;
 		margin-bottom: 32px;
 	}
-
 	.section-tag {
 		font-size: 11px;
 		font-weight: 700;
@@ -735,32 +572,23 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		display: block;
 		margin-bottom: 4px;
 	}
-
 	.section-title {
 		font-size: 1.75rem;
 		font-weight: 800;
 		letter-spacing: -0.02em;
 		margin: 0 0 6px;
 	}
-
 	.section-subtitle {
 		font-size: 13px;
 		color: var(--qe-text-secondary);
 		margin: 0;
 	}
-
 	.section-link {
 		color: var(--qe-accent);
 		font-size: 13px;
 		font-weight: 600;
 		text-decoration: none;
 		white-space: nowrap;
-	}
-
-	.research-grid {
-		display: grid;
-		grid-template-columns: repeat(4, 1fr);
-		gap: 20px;
 	}
 
 	.research-card {
@@ -771,10 +599,7 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		flex-direction: column;
 		transition: transform 0.2s;
 	}
-
-	.research-card:hover {
-		transform: translateY(-2px);
-	}
+	.research-card:hover { transform: translateY(-2px); }
 
 	.card-thumb {
 		height: 190px;
@@ -782,23 +607,18 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		overflow: hidden;
 		background: #091728;
 	}
-
 	.card-thumb img {
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
 	}
-
 	.placeholder-thumb {
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		background: linear-gradient(135deg, #10223A, #1688F8);
+		background: linear-gradient(135deg, #10223a, #1688f8);
 	}
-
-	.thumb-icon {
-		font-size: 2.5rem;
-	}
+	.thumb-icon { font-size: 2.5rem; }
 
 	.card-body {
 		padding: 18px;
@@ -806,7 +626,6 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		flex-direction: column;
 		flex-grow: 1;
 	}
-
 	.card-category-pill {
 		align-self: flex-start;
 		font-size: 10px;
@@ -818,12 +637,7 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		padding: 2px 8px;
 		margin-bottom: 10px;
 	}
-
-	.card-title-link {
-		text-decoration: none;
-		color: inherit;
-	}
-
+	.card-title-link { text-decoration: none; color: inherit; }
 	.card-title {
 		font-size: 15px;
 		font-weight: 700;
@@ -834,7 +648,6 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 	}
-
 	.card-summary {
 		font-size: 12px;
 		line-height: 1.5;
@@ -846,7 +659,6 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		overflow: hidden;
 		flex-grow: 1;
 	}
-
 	.card-meta {
 		display: flex;
 		justify-content: space-between;
@@ -855,104 +667,11 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		padding-top: 12px;
 	}
 
-	/* 3. PERFORMANCE SECTION */
-	.performance-grid {
-		display: grid;
-		grid-template-columns: 38% 62%;
-		gap: 36px;
-		align-items: center;
-	}
-
-	.stats-2x2-grid {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 16px;
-		margin: 24px 0 20px;
-	}
-
-	.stat-card {
-		background: var(--qe-bg);
-		border-radius: 8px;
-		padding: 18px;
-	}
-
-	.stat-val {
-		font-size: 1.6rem;
-		font-weight: 800;
-		margin-bottom: 4px;
-		font-family: monospace;
-	}
-
-	.stat-lbl {
-		font-size: 11px;
-		color: var(--qe-text-muted);
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-	}
-
-	.chart-header-legend {
-		display: flex;
-		justify-content: flex-end;
-		gap: 20px;
-		font-size: 12px;
-		margin-bottom: 12px;
-	}
-
-	.legend-item {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-	}
-
-	.legend-dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-	}
-	.strategy-dot { background: var(--qe-accent); }
-	.benchmark-dot { background: var(--qe-text-muted); }
-
-	.equity-curve-wrapper {
-		position: relative;
-		width: 100%;
-		background: var(--qe-bg);
-		border-radius: 10px;
-		padding: 16px;
-	}
-
-	.equity-svg {
-		width: 100%;
-		height: 220px;
-	}
-
-	.equity-final-badge {
-		position: absolute;
-		right: 28px;
-		top: 50px;
-		background: var(--qe-accent);
-		color: #ffffff;
-		font-size: 11px;
-		font-weight: 800;
-		padding: 3px 8px;
-		border-radius: 4px;
-		box-shadow: 0 4px 10px rgba(22, 136, 248, 0.4);
-	}
-
-	.chart-x-axis {
-		display: flex;
-		justify-content: space-between;
-		font-size: 10px;
-		color: var(--qe-text-muted);
-		padding: 8px 16px 0;
-	}
-
-	/* 4. STRATEGY AUTOPSIES */
 	.autopsies-grid {
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);
 		gap: 24px;
 	}
-
 	.autopsy-card {
 		background: var(--qe-surface);
 		border-radius: 10px;
@@ -960,7 +679,6 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		display: flex;
 		flex-direction: column;
 	}
-
 	.autopsy-badge {
 		align-self: flex-start;
 		font-size: 10px;
@@ -970,46 +688,23 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		padding: 2px 8px;
 		margin-bottom: 12px;
 	}
-
-	.badge-stopped {
-		background: var(--qe-negative-bg);
-		color: var(--qe-negative);
-	}
-
-	.badge-profitable {
-		background: var(--qe-positive-bg);
-		color: var(--qe-positive);
-	}
-
 	.badge-mixed {
 		background: rgba(22, 136, 248, 0.12);
 		color: var(--qe-accent);
 	}
-
 	.autopsy-title {
 		font-size: 1.15rem;
 		font-weight: 700;
 		margin: 0 0 6px;
 	}
-
-	.autopsy-stat {
-		font-size: 13px;
-		font-weight: 700;
-		font-family: monospace;
+	.autopsy-meta {
+		display: flex;
+		justify-content: space-between;
+		font-size: 11px;
+		color: var(--qe-text-muted);
+		padding-top: 12px;
 		margin-bottom: 16px;
 	}
-
-	.sparkline-box {
-		width: 100%;
-		height: 50px;
-		margin-bottom: 16px;
-	}
-
-	.spark-svg {
-		width: 100%;
-		height: 100%;
-	}
-
 	.autopsy-link {
 		color: var(--qe-accent);
 		font-size: 12px;
@@ -1018,41 +713,8 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		margin-top: auto;
 	}
 
-	/* 5. STRATEGY LIBRARY */
-	.strategy-library-grid {
-		display: grid;
-		grid-template-columns: repeat(5, 1fr);
-		gap: 16px;
-	}
-
-	.strat-pill-card {
-		background: var(--qe-bg);
-		border-radius: 8px;
-		padding: 16px;
-		display: flex;
-		align-items: center;
-		gap: 12px;
-	}
-
-	.strat-icon {
-		font-size: 1.3rem;
-	}
-
-	.strat-name {
-		font-size: 13px;
-		font-weight: 700;
-		color: #ffffff;
-	}
-
-	.strat-status {
-		font-size: 10px;
-		font-weight: 600;
-		margin-top: 2px;
-	}
-
-	/* 6. METHODOLOGY */
 	.methodology-card {
-		background: linear-gradient(135deg, #10223A, #0A1C33);
+		background: linear-gradient(135deg, #10223a, #0a1c33);
 		border-radius: 12px;
 		padding: 44px;
 		display: grid;
@@ -1060,31 +722,24 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		gap: 36px;
 		align-items: center;
 	}
-
 	.method-title {
 		font-size: 1.6rem;
 		font-weight: 800;
 		line-height: 1.25;
 		margin: 0 0 12px;
 	}
-
 	.method-desc {
 		font-size: 13px;
 		color: var(--qe-text-secondary);
 		line-height: 1.6;
 		margin: 0;
 	}
-
 	.method-steps {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 	}
-
-	.step-box {
-		text-align: center;
-	}
-
+	.step-box { text-align: center; }
 	.step-num {
 		width: 36px;
 		height: 36px;
@@ -1099,19 +754,14 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		margin: 0 auto 8px;
 		box-shadow: 0 4px 10px rgba(22, 136, 248, 0.4);
 	}
-
 	.step-name {
 		font-size: 11px;
 		font-weight: 600;
 		color: var(--qe-text-primary);
 	}
+	.step-arrow { color: var(--qe-text-muted); font-size: 14px; }
+	.news-heading { margin-top: 48px; }
 
-	.step-arrow {
-		color: var(--qe-text-muted);
-		font-size: 14px;
-	}
-
-	/* 7. NEWSLETTER */
 	.newsletter-row {
 		display: flex;
 		justify-content: space-between;
@@ -1119,36 +769,11 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		padding: 24px 0;
 		gap: 24px;
 	}
-
-	.nl-info {
-		display: flex;
-		align-items: center;
-		gap: 16px;
-	}
-
-	.nl-icon {
-		font-size: 1.8rem;
-	}
-
-	.nl-title {
-		font-size: 1.1rem;
-		font-weight: 700;
-		margin: 0 0 2px;
-	}
-
-	.nl-sub {
-		font-size: 12px;
-		color: var(--qe-text-secondary);
-		margin: 0;
-	}
-
-	.nl-form {
-		display: flex;
-		gap: 10px;
-		width: 100%;
-		max-width: 440px;
-	}
-
+	.nl-info { display: flex; align-items: center; gap: 16px; }
+	.nl-icon { font-size: 1.8rem; }
+	.nl-title { font-size: 1.1rem; font-weight: 700; margin: 0 0 2px; }
+	.nl-sub { font-size: 12px; color: var(--qe-text-secondary); margin: 0; }
+	.nl-form { display: flex; gap: 10px; width: 100%; max-width: 440px; }
 	.nl-input {
 		flex-grow: 1;
 		background: var(--qe-bg);
@@ -1159,66 +784,22 @@ const displayResearchCards = liveCards.length > 0 ? liveCards.slice(0, 4) : defa
 		color: #ffffff;
 		outline: none;
 	}
+	.nl-input:focus { border-color: var(--qe-accent); }
 
-	.nl-input:focus {
-		border-color: var(--qe-accent);
-	}
-
-	/* RESPONSIVE */
 	@media (max-width: 1024px) {
-		.hero-grid {
-			grid-template-columns: 1fr;
-			gap: 36px;
-		}
-		.research-grid {
-			grid-template-columns: repeat(2, 1fr);
-		}
-		.performance-grid {
-			grid-template-columns: 1fr;
-		}
-		.strategy-library-grid {
-			grid-template-columns: repeat(3, 1fr);
-		}
-		.methodology-card {
-			grid-template-columns: 1fr;
-		}
+		.hero-grid { grid-template-columns: 1fr; gap: 36px; }
+		.research-grid { grid-template-columns: repeat(2, 1fr); }
+		.methodology-card { grid-template-columns: 1fr; }
 	}
-
 	@media (max-width: 768px) {
-		.hero-metrics {
-			grid-template-columns: repeat(2, 1fr);
-		}
-		.autopsies-grid {
-			grid-template-columns: 1fr;
-		}
-		.strategy-library-grid {
-			grid-template-columns: repeat(2, 1fr);
-		}
-		.newsletter-row {
-			flex-direction: column;
-			align-items: flex-start;
-		}
-		.nl-form {
-			max-width: 100%;
-		}
+		.hero-metrics { grid-template-columns: repeat(2, 1fr); }
+		.autopsies-grid { grid-template-columns: 1fr; }
+		.newsletter-row { flex-direction: column; align-items: flex-start; }
+		.nl-form { max-width: 100%; }
 	}
-
 	@media (max-width: 640px) {
-		.research-grid {
-			grid-template-columns: 1fr;
-		}
-		.stats-2x2-grid {
-			grid-template-columns: 1fr;
-		}
-		.strategy-library-grid {
-			grid-template-columns: 1fr;
-		}
-		.method-steps {
-			flex-direction: column;
-			gap: 12px;
-		}
-		.step-arrow {
-			transform: rotate(90deg);
-		}
+		.research-grid { grid-template-columns: 1fr; }
+		.method-steps { flex-direction: column; gap: 12px; }
+		.step-arrow { transform: rotate(90deg); }
 	}
 </style>
