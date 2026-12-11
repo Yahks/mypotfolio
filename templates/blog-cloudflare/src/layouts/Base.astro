@@ -1,70 +1,84 @@
 ---
-import { getMenu, getSiteSettings } from "emdash";
-import { EmDashHead, EmDashBodyStart, EmDashBodyEnd } from "emdash/ui";
+import { getMenu, getEmDashCollection, getSiteSettings } from "emdash";
+import {
+	EmDashHead,
+	EmDashBodyStart,
+	EmDashBodyEnd,
+} from "emdash/ui";
 import { createPublicPageContext } from "emdash/page";
 import LiveSearch from "emdash/ui/search";
 import { Font } from "astro:assets";
 import { resolveBlogSiteIdentity } from "../utils/site-identity";
+import "../styles/tokens.css";
+import "../styles/theme.css";
 
 interface Props {
-	title?: string;
+	title: string;
 	pageTitle?: string | null;
 	description?: string | null;
 	image?: string | null;
 	canonical?: string | null;
 	robots?: string | null;
 	type?: "website" | "article";
+	publishedTime?: string | null;
+	modifiedTime?: string | null;
+	author?: string | null;
+	content?: { collection: string; id: string; slug?: string | null };
 }
 
 const {
-	title = "QuantEdge — Quantitative Research & Real Trading Evidence",
+	title,
 	pageTitle,
-	description = "Independent analysis, proven strategies, and a transparent track record you can verify.",
+	description,
 	image,
 	canonical,
 	robots,
 	type = "website",
+	publishedTime,
+	modifiedTime,
+	author,
+	content,
 } = Astro.props;
 
-const { siteTitle } = resolveBlogSiteIdentity(await getSiteSettings());
-const fullTitle = title.includes("QuantEdge") ? title : `${title} — QuantEdge`;
+const { siteTitle, siteTagline, siteLogo } = resolveBlogSiteIdentity(
+	await getSiteSettings(),
+);
+const brand = siteTitle || "QuantEdge";
+const fullTitle = title.includes(brand) ? title : `${title} — ${brand}`;
 
-// Fetch menu
 const menu = await getMenu("primary");
 const rawItems = menu?.items ?? [];
-
-// Group parent items and sub-items for dropdown menus
-const parentItems = [];
 const childMap = new Map();
+const rootItems = [];
 
 rawItems.forEach((item) => {
 	if (item.parentId) {
 		if (!childMap.has(item.parentId)) childMap.set(item.parentId, []);
 		childMap.get(item.parentId).push(item);
 	} else {
-		parentItems.push(item);
+		rootItems.push(item);
 	}
 });
 
-const menuTree = parentItems.map((item) => ({
+const menuTree = rootItems.map((item) => ({
 	...item,
 	children: item.children || childMap.get(item.id) || [],
 }));
 
 const pageCtx = createPublicPageContext({
 	Astro,
-	kind: "custom",
+	kind: content ? "content" : "custom",
 	pageType: type,
 	title: fullTitle,
 	pageTitle: pageTitle ?? title,
 	description,
 	canonical,
 	image,
+	content,
 	seo: { ogImage: image, robots },
-	siteName: siteTitle || "QuantEdge",
+	articleMeta: { publishedTime, modifiedTime, author },
+	siteName: siteTitle,
 });
-
-const isLoggedIn = !!Astro.locals.user;
 ---
 
 <!doctype html>
@@ -76,27 +90,65 @@ const isLoggedIn = !!Astro.locals.user;
 		<Font cssVariable="--font-mono" />
 		<title>{fullTitle}</title>
 		<EmDashHead page={pageCtx} />
+		<script is:inline>
+			(function () {
+				var c = document.cookie;
+				var i = c.indexOf("theme=");
+				var theme = i >= 0 ? c.slice(i + 6).split(";")[0] : null;
+				if (theme === "dark" || theme === "light") {
+					document.documentElement.classList.add(theme);
+				}
+			})();
+		</script>
 		<link rel="manifest" href="/manifest.webmanifest" />
-		<meta name="theme-color" content="#071426" />
+		<meta name="mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+		<meta name="apple-mobile-web-app-title" content="Emdash" />
+		<meta name="theme-color" content="#0284c7" />
 	</head>
 	<body>
 		<EmDashBodyStart page={pageCtx} />
 
-		<!-- ========================================================= -->
-		<!-- 📌 STICKY TOP CONTAINER (TICKER + HEADER ANCHORED)        -->
-		<!-- ========================================================= -->
 		<div class="sticky-top-bar">
-			<!-- 1. LIVE TRADINGVIEW STREAMING TICKER TAPE -->
 			<div class="market-ticker-wrapper">
 				<div class="tradingview-widget-container" id="tv-top-ticker">
 					<div class="tradingview-widget-container__widget"></div>
 				</div>
 			</div>
 
-			<!-- 2. MAIN 72px NAVIGATION HEADER -->
+			<script is:inline>
+				(function () {
+					const box = document.getElementById("tv-top-ticker");
+					if (box && !box.querySelector("script")) {
+						const s = document.createElement("script");
+						s.type = "text/javascript";
+						s.src =
+							"https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js";
+						s.async = true;
+						s.text = JSON.stringify({
+							symbols: [
+								{ proName: "BINANCE:BTCUSDT", title: "BTC/USD" },
+								{ proName: "TVC:GOLD", title: "XAU/USD" },
+								{ proName: "FX:EURUSD", title: "EUR/USD" },
+								{ proName: "FX:GBPUSD", title: "GBP/USD" },
+								{ proName: "FOREXCOM:SPXUSD", title: "S&P 500" },
+								{ proName: "FOREXCOM:NSXUSD", title: "Nasdaq 100" },
+								{ proName: "TVC:US10Y", title: "US 10Y" },
+							],
+							showSymbolLogo: true,
+							isTransparent: false,
+							displayMode: "adaptive",
+							colorTheme: "dark",
+							locale: "en",
+						});
+						box.appendChild(s);
+					}
+				})();
+			</script>
+
 			<header class="site-header">
-				<div class="header-inner">
-					<!-- Brand Logo -->
+				<div class="nav-container">
 					<a href="/" class="brand-logo">
 						<div class="logo-bars">
 							<span class="bar bar-1"></span>
@@ -104,16 +156,15 @@ const isLoggedIn = !!Astro.locals.user;
 							<span class="bar bar-3"></span>
 						</div>
 						<div class="logo-text">
-							<span class="logo-name">{siteTitle || "QuantEdge"}</span>
+							<span class="logo-name">{brand}</span>
 							<span class="logo-tag">Research. Evidence. Performance.</span>
 						</div>
 					</a>
 
-					<!-- Desktop Navigation with Dropdowns -->
 					<nav class="desktop-nav">
 						<a href="/" class="nav-item active">Home</a>
 						{
-							menuTree.map((item) => (
+							menuTree.map((item) =>
 								item.children && item.children.length > 0 ? (
 									<div class="nav-dropdown">
 										<a href={item.url || "#"} class="dropdown-trigger">
@@ -121,7 +172,11 @@ const isLoggedIn = !!Astro.locals.user;
 										</a>
 										<div class="dropdown-box">
 											{item.children.map((child) => (
-												<a href={child.url} target={child.target} class="dropdown-link">
+												<a
+													href={child.url}
+													target={child.target}
+													class="dropdown-link"
+												>
 													{child.label}
 												</a>
 											))}
@@ -131,12 +186,11 @@ const isLoggedIn = !!Astro.locals.user;
 									<a href={item.url} target={item.target} class="nav-item">
 										{item.label}
 									</a>
-								)
-							))
+								),
+							)
 						}
 					</nav>
 
-					<!-- Locked Search + Subscribe Button -->
 					<div class="header-right">
 						<div class="search-box-locked">
 							<LiveSearch
@@ -148,69 +202,19 @@ const isLoggedIn = !!Astro.locals.user;
 								collections={["posts", "pages"]}
 							/>
 						</div>
-
-						{
-							isLoggedIn ? (
-								<a href="/_emdash/admin" class="btn-admin-header">Admin</a>
-							) : (
-								<a href="#subscribe" class="btn-subscribe-header">Subscribe</a>
-							)
-						}
-
-						<!-- Mobile Menu Hamburger Button -->
-						<button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle menu">
-							<span></span>
-							<span></span>
-							<span></span>
-						</button>
+						<a href="#subscribe" class="btn-subscribe-header">Subscribe</a>
 					</div>
-				</div>
-
-				<!-- Mobile Slide-Down Menu Drawer -->
-				<div class="mobile-drawer" id="mobileDrawer">
-					<div class="mobile-search-area">
-						<LiveSearch
-							placeholder="Search..."
-							class="site-search-mobile"
-							inputClass="site-search-input"
-							collections={["posts", "pages"]}
-						/>
-					</div>
-					<nav class="mobile-nav-links">
-						<a href="/" class="mobile-nav-item">Home</a>
-						{
-							menuTree.map((item) => (
-								item.children && item.children.length > 0 ? (
-									<div class="mobile-nav-group">
-										<div class="mobile-group-title">{item.label}</div>
-										<div class="mobile-sublinks">
-											{item.children.map((child) => (
-												<a href={child.url} class="mobile-sublink">{child.label}</a>
-											))}
-										</div>
-									</div>
-								) : (
-									<a href={item.url} class="mobile-nav-item">{item.label}</a>
-								)
-							))
-						}
-					</nav>
 				</div>
 			</header>
 		</div>
 
-		<!-- Main Content Slot -->
 		<main>
 			<slot />
 		</main>
 
-		<!-- ========================================================= -->
-		<!-- 3. INSTITUTIONAL 4-COLUMN FOOTER                          -->
-		<!-- ========================================================= -->
 		<footer class="qe-footer">
 			<div class="footer-container">
 				<div class="footer-grid">
-					<!-- Col 1: Brand & Socials -->
 					<div class="footer-col brand-col">
 						<div class="brand-logo">
 							<div class="logo-bars">
@@ -219,7 +223,7 @@ const isLoggedIn = !!Astro.locals.user;
 								<span class="bar bar-3"></span>
 							</div>
 							<div class="logo-text">
-								<span class="logo-name">{siteTitle || "QuantEdge"}</span>
+								<span class="logo-name">{brand}</span>
 								<span class="logo-tag">Research. Evidence. Performance.</span>
 							</div>
 						</div>
@@ -227,19 +231,48 @@ const isLoggedIn = !!Astro.locals.user;
 							Quantitative research, market intelligence, and disciplined execution.
 						</p>
 						<div class="footer-socials">
-							<a href="https://youtube.com" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="YouTube">
-								<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+							<a
+								href="https://youtube.com"
+								target="_blank"
+								rel="noopener noreferrer"
+								class="social-icon"
+								aria-label="YouTube"
+							>
+								<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"
+									><path
+										d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"
++									></path></svg
++								>
 							</a>
-							<a href="https://x.com" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="X">
-								<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+							<a
+								href="https://x.com"
+								target="_blank"
+								rel="noopener noreferrer"
+								class="social-icon"
+								aria-label="X"
+							>
+								<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"
+									><path
+										d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"
++									></path></svg
++								>
 							</a>
-							<a href="https://linkedin.com" target="_blank" rel="noopener noreferrer" class="social-icon" aria-label="LinkedIn">
-								<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.46 10.9h2.77v8.37H6.46v-8.37M7.84 6.2a1.62 1.62 0 0 0-1.62 1.62c0 .9.72 1.63 1.62 1.63a1.63 1.63 0 0 0 1.63-1.63c0-.9-.73-1.62-1.63-1.62"/></svg>
+							<a
+								href="https://linkedin.com"
+								target="_blank"
+								rel="noopener noreferrer"
+								class="social-icon"
+								aria-label="LinkedIn"
+							>
+								<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"
+									><path
+										d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.46 10.9h2.77v8.37H6.46v-8.37M7.84 6.2a1.62 1.62 0 0 0-1.62 1.62c0 .9.72 1.63 1.62 1.63a1.63 1.63 0 0 0 1.63-1.63c0-.9-.73-1.62-1.63-1.62"
++									></path></svg
++								>
 							</a>
 						</div>
 					</div>
 
-					<!-- Col 2: Quick Links -->
 					<div class="footer-col">
 						<h4 class="col-title">Quick Links</h4>
 						<ul class="col-links">
@@ -250,7 +283,6 @@ const isLoggedIn = !!Astro.locals.user;
 						</ul>
 					</div>
 
-					<!-- Col 3: Resources -->
 					<div class="footer-col">
 						<h4 class="col-title">Resources</h4>
 						<ul class="col-links">
@@ -261,7 +293,6 @@ const isLoggedIn = !!Astro.locals.user;
 						</ul>
 					</div>
 
-					<!-- Col 4: Legal & Golden Risk Box -->
 					<div class="footer-col legal-col">
 						<h4 class="col-title">Legal</h4>
 						<ul class="col-links">
@@ -272,544 +303,538 @@ const isLoggedIn = !!Astro.locals.user;
 						</ul>
 
 						<div class="risk-disclaimer-box">
-							<div class="risk-title">
-								<span>⚠️</span> Risk Disclaimer
-							</div>
+							<div class="risk-title"><span>⚠️</span> Risk Disclaimer</div>
 							<p class="risk-text">
-								Trading involves substantial risk of loss. Past performance is not indicative of future results.
+								Trading involves substantial risk of loss. Past performance
+								is not indicative of future results.
 							</p>
 						</div>
 					</div>
 				</div>
 
 				<div class="footer-bottom-bar">
-					<div>© 2026 {siteTitle || "QuantEdge"}. All rights reserved.</div>
-					<div><span>☁️ Built with Emdash & Cloudflare</span></div>
+					<div>© 2026 {brand}. All rights reserved.</div>
 				</div>
 			</div>
 		</footer>
 
-		<!-- ⚡ CLIENT-SIDE TICKER & MOBILE MENU SCRIPT -->
-		<script is:inline>
-			(function() {
-				const box = document.getElementById('tv-top-ticker');
-				if (box && !box.querySelector('script')) {
-					const s = document.createElement('script');
-					s.type = 'text/javascript';
-					s.src = 'https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js';
-					s.async = true;
-					s.text = JSON.stringify({
-						"symbols": [
-							{ "proName": "BINANCE:BTCUSDT", "title": "BTC/USD" },
-							{ "proName": "TVC:GOLD", "title": "XAU/USD" },
-							{ "proName": "FX:EURUSD", "title": "EUR/USD" },
-							{ "proName": "FX:GBPUSD", "title": "GBP/USD" },
-							{ "proName": "FOREXCOM:SPXUSD", "title": "S&P 500" },
-							{ "proName": "FOREXCOM:NSXUSD", "title": "Nasdaq 100" },
-							{ "proName": "TVC:US10Y", "title": "US 10Y" }
-						],
-						"showSymbolLogo": true,
-						"isTransparent": false,
-						"displayMode": "adaptive",
-						"colorTheme": "dark",
-						"locale": "en"
-					});
-					box.appendChild(s);
+		<script>
+			document.addEventListener("keydown", (e) => {
+				if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+					e.preventDefault();
+					const input = document.querySelector(
+						".site-search-input",
+					) as HTMLInputElement | null;
+					input?.focus();
 				}
-			})();
-
-			const menuBtn = document.getElementById('mobileMenuBtn');
-			const drawer = document.getElementById('mobileDrawer');
-			if (menuBtn && drawer) {
-				menuBtn.addEventListener('click', () => {
-					drawer.classList.toggle('open');
-				});
-			}
+			});
 		</script>
+
+		<style is:global>
+			@layer base {
+				*:where(:not([class*="emdash"]):not([class*="ec-"])),
+				*:where(:not([class*="emdash"]):not([class*="ec-"]))::before,
+				*:where(:not([class*="emdash"]):not([class*="ec-"]))::after {
+					box-sizing: border-box;
+				}
+
+				html,
+				body {
+					max-width: 100vw;
+					overflow-x: hidden;
+				}
+
+				body,
+				h1,
+				h2,
+				h3,
+				h4,
+				h5,
+				h6,
+				p,
+				ul,
+				ol,
+				figure,
+				blockquote,
+				dl,
+				dd {
+					margin: 0;
+				}
+
+				ul,
+				ol {
+					padding: 0;
+				}
+
+				@supports (color: light-dark(#000, #fff)) {
+					:root.light {
+						color-scheme: light;
+					}
+					:root.dark {
+						color-scheme: dark;
+					}
+				}
+
+				html {
+					scroll-behavior: smooth;
+				}
+
+				body {
+					font-family: var(--font-body);
+					font-size: var(--font-size-base);
+					line-height: var(--leading-relaxed);
+					color: var(--color-text);
+					background: var(--color-bg);
+					-webkit-font-smoothing: antialiased;
+					-moz-osx-font-smoothing: grayscale;
+					min-height: 100vh;
+				}
+
+				a:where(:not([class*="emdash"]):not([class*="ec-"])) {
+					color: var(--color-brand);
+					text-decoration: none;
+					transition: color var(--transition-fast);
+				}
+
+				a:where(:not([class*="emdash"]):not([class*="ec-"])):hover {
+					color: var(--color-brand-hover);
+				}
+
+				img {
+					max-width: 100%;
+					height: auto;
+					display: block;
+				}
+
+				h1,
+				h2,
+				h3,
+				h4,
+				h5,
+				h6 {
+					font-family: var(--font-heading);
+					line-height: var(--leading-tight);
+					font-weight: var(--font-weight-heading);
+					letter-spacing: var(--tracking-snug);
+				}
+
+				h1 {
+					font-weight: var(--font-weight-display);
+					letter-spacing: var(--tracking-tight);
+				}
+
+				::selection {
+					background: var(--color-brand);
+					color: var(--color-on-brand);
+				}
+			}
+		</style>
+
+		<style>
+			/* ---------- Sticky bar ---------- */
+			.sticky-top-bar {
+				position: sticky;
+				top: 0;
+				z-index: 1000;
+				width: 100%;
+				background: #071426;
+				box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
+			}
+
+			.market-ticker-wrapper {
+				width: 100%;
+				height: 42px;
+				background: #0b192c;
+				overflow: hidden;
+			}
+
+			.site-header {
+				height: 72px;
+				background: rgba(7, 20, 38, 0.96);
+				backdrop-filter: blur(12px);
+				border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+			}
+
+			.nav-container {
+				max-width: 1280px;
+				margin: 0 auto;
+				height: 100%;
+				padding: 0 24px;
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 20px;
+			}
+
+			.brand-logo {
+				display: flex;
+				align-items: center;
+				gap: 12px;
+				text-decoration: none;
+				flex-shrink: 0;
+			}
+
+			.logo-bars {
+				display: flex;
+				align-items: flex-end;
+				gap: 3px;
+				height: 24px;
+			}
+			.bar {
+				width: 4px;
+				background: #1688f8;
+				border-radius: 2px;
+			}
+			.bar-1 {
+				height: 14px;
+				opacity: 0.6;
+			}
+			.bar-2 {
+				height: 20px;
+				opacity: 0.85;
+			}
+			.bar-3 {
+				height: 26px;
+			}
+
+			.logo-text {
+				display: flex;
+				flex-direction: column;
+			}
+			.logo-name {
+				font-size: 1.25rem;
+				font-weight: 800;
+				color: #ffffff;
+				letter-spacing: -0.02em;
+				line-height: 1.1;
+			}
+			.logo-tag {
+				font-size: 8px;
+				color: #64748b;
+				letter-spacing: 0.08em;
+				text-transform: uppercase;
+			}
+
+			.desktop-nav {
+				display: flex;
+				align-items: center;
+				gap: 22px;
+				flex: 1;
+				justify-content: center;
+			}
+
+			.nav-item {
+				font-size: 13px;
+				font-weight: 500;
+				color: #94a3b8;
+				text-decoration: none;
+				white-space: nowrap;
+				transition: color 0.2s;
+			}
+			.nav-item:hover,
+			.nav-item.active {
+				color: #ffffff;
+			}
+
+			.nav-dropdown {
+				position: relative;
+			}
+			.dropdown-trigger {
+				display: flex;
+				align-items: center;
+				gap: 4px;
+				cursor: pointer;
+				color: #94a3b8;
+				text-decoration: none;
+				font-size: 13px;
+			}
+			.dropdown-trigger:hover {
+				color: #ffffff;
+			}
+			.arrow {
+				font-size: 9px;
+				opacity: 0.7;
+			}
+
+			.dropdown-box {
+				display: none;
+				position: absolute;
+				top: calc(100% + 12px);
+				left: 0;
+				background: #10223a;
+				border: 1px solid rgba(255, 255, 255, 0.1);
+				border-radius: 8px;
+				padding: 8px 0;
+				min-width: 220px;
+				box-shadow: 0 15px 35px rgba(0, 0, 0, 0.6);
+				z-index: 1000;
+			}
+			.nav-dropdown:hover .dropdown-box {
+				display: block;
+			}
+			.dropdown-link {
+				display: block;
+				padding: 8px 18px;
+				font-size: 12px;
+				color: #94a3b8;
+				text-decoration: none;
+			}
+			.dropdown-link:hover {
+				background: #152b4a;
+				color: #1688f8;
+			}
+
+			.header-right {
+				display: flex;
+				align-items: center;
+				gap: 16px;
+				flex-shrink: 0;
+			}
+
+			.search-box-locked {
+				width: 200px;
+				flex-shrink: 0;
+			}
+
+			.btn-subscribe-header {
+				background: #1688f8;
+				color: #ffffff;
+				font-size: 13px;
+				font-weight: 600;
+				padding: 8px 18px;
+				border-radius: 6px;
+				text-decoration: none;
+				white-space: nowrap;
+			}
+
+			/* ---------- Footer ---------- */
+			.qe-footer {
+				background: #050e1a;
+				padding: 64px 0 28px;
+				margin-top: 40px;
+			}
+			.footer-container {
+				max-width: 1280px;
+				margin: 0 auto;
+				padding: 0 24px;
+			}
+			.footer-grid {
+				display: grid;
+				grid-template-columns: 2fr 1fr 1fr 1.8fr;
+				gap: 40px;
+				margin-bottom: 48px;
+			}
+			.brand-desc {
+				font-size: 13px;
+				line-height: 1.6;
+				color: #94a3b8;
+				margin: 16px 0 20px;
+				max-width: 320px;
+			}
+			.footer-socials {
+				display: flex;
+				gap: 12px;
+			}
+			.social-icon {
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				width: 32px;
+				height: 32px;
+				border-radius: 6px;
+				background: rgba(255, 255, 255, 0.05);
+				color: #94a3b8;
+				text-decoration: none;
+			}
+			.social-icon:hover {
+				background: #1688f8;
+				color: #ffffff;
+			}
+
+			.col-title {
+				font-size: 13px;
+				font-weight: 700;
+				color: #ffffff;
+				margin: 0 0 18px;
+			}
+			.col-links {
+				list-style: none;
+				padding: 0;
+				margin: 0;
+			}
+			.col-links li {
+				margin-bottom: 12px;
+			}
+			.col-links a {
+				color: #94a3b8;
+				text-decoration: none;
+				font-size: 13px;
+			}
+			.col-links a:hover {
+				color: #ffffff;
+			}
+
+			.risk-disclaimer-box {
+				margin-top: 20px;
+				background: rgba(16, 34, 58, 0.7);
+				border: 1px solid rgba(234, 179, 8, 0.35);
+				border-radius: 8px;
+				padding: 14px 16px;
+			}
+			.risk-title {
+				font-size: 11px;
+				font-weight: 700;
+				color: #eab308;
+				display: flex;
+				align-items: center;
+				gap: 6px;
+				margin-bottom: 6px;
+			}
+			.risk-text {
+				font-size: 11px;
+				color: #94a3b8;
+				line-height: 1.5;
+				margin: 0;
+			}
+			.footer-bottom-bar {
+				display: flex;
+				justify-content: space-between;
+				align-items: center;
+				padding-top: 24px;
+				border-top: 1px solid rgba(255, 255, 255, 0.05);
+				font-size: 12px;
+				color: #64748b;
+			}
+
+			/* ---------- Search results (LiveSearch overrides) ---------- */
+			.site-search {
+				position: relative;
+				width: 100%;
+			}
+
+			:global(.site-search-input) {
+				width: 100%;
+				padding: 8px 12px;
+				font-family: var(--font-body);
+				font-size: 13px;
+				border: 1px solid rgba(255, 255, 255, 0.1);
+				border-radius: 6px;
+				background: rgba(255, 255, 255, 0.04);
+				color: #ffffff;
+				transition: border-color 0.15s, box-shadow 0.15s;
+			}
+			:global(.site-search-input)::placeholder {
+				color: #64748b;
+			}
+			:global(.site-search-input):focus,
+			:global(.site-search-input):focus-visible {
+				outline: none;
+				border-color: #1688f8 !important;
+				box-shadow: 0 0 0 3px rgba(22, 136, 248, 0.25);
+			}
+
+			:global(.site-search-results) {
+				position: absolute;
+				top: 100%;
+				left: 0;
+				right: 0;
+				margin-top: 8px;
+				background: #10223a;
+				border: 1px solid rgba(255, 255, 255, 0.1);
+				border-radius: 8px;
+				box-shadow: 0 15px 35px rgba(0, 0, 0, 0.6);
+				max-height: 400px;
+				overflow-y: auto;
+				z-index: 1000;
+			}
+			:global(.site-search-results .emdash-live-search-loading),
+			:global(.site-search-results .emdash-live-search-no-results) {
+				padding: 16px;
+				text-align: center;
+				color: #64748b;
+				font-size: 13px;
+			}
+			:global(.site-search-result) {
+				display: block;
+				padding: 10px 16px;
+				text-decoration: none;
+				color: #e2e8f0;
+				border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+			}
+			:global(.site-search-result):last-child {
+				border-bottom: none;
+			}
+			:global(.site-search-result):hover,
+			:global(.site-search-result):focus,
+			:global(.site-search-result.focused) {
+				background: rgba(255, 255, 255, 0.05);
+				outline: none;
+			}
+			:global(.site-search-result .emdash-live-search-result-title) {
+				display: block;
+				font-weight: 500;
+				font-size: 13px;
+			}
+			:global(.site-search-result .emdash-live-search-result-collection) {
+				display: block;
+				font-size: 10px;
+				color: #64748b;
+				text-transform: uppercase;
+				letter-spacing: 0.08em;
+				margin-top: 2px;
+			}
+			:global(.site-search-result .emdash-live-search-result-snippet) {
+				display: block;
+				font-size: 12px;
+				color: #94a3b8;
+				margin-top: 4px;
+				line-height: 1.4;
+			}
+			:global(.site-search-result .emdash-live-search-result-snippet mark) {
+				font-weight: 600;
+				color: #ffffff;
+			}
+
+			main {
+				min-height: calc(100vh - 72px - 300px);
+			}
+
+			/* ---------- Responsive ---------- */
+			@media (max-width: 992px) {
+				.desktop-nav {
+					display: none;
+				}
+				.footer-grid {
+					grid-template-columns: 1fr 1fr;
+					gap: 32px;
+				}
+			}
+
+			@media (max-width: 768px) {
+				.search-box-locked {
+					width: 140px;
+				}
+			}
+
+			@media (max-width: 640px) {
+				.footer-grid {
+					grid-template-columns: 1fr;
+				}
+				.footer-bottom-bar {
+					flex-direction: column;
+					gap: 12px;
+					text-align: center;
+				}
+				.header-right {
+					gap: 8px;
+				}
+				.btn-subscribe-header {
+					padding: 7px 12px;
+					font-size: 12px;
+				}
+			}
+		</style>
 
 		<EmDashBodyEnd page={pageCtx} />
 	</body>
 </html>
-
-<style is:global>
-	:root {
-		--qe-bg: #071426;
-		--qe-surface: #10223A;
-		--qe-surface-elevated: #152B4A;
-		--qe-accent: #1688F8;
-		--qe-accent-hover: #0E73D6;
-		--qe-positive: #16A36A;
-		--qe-negative: #E5484D;
-		--qe-text-primary: #F8FAFC;
-		--qe-text-secondary: #94A3B8;
-		--qe-text-muted: #64748B;
-		--qe-max-width: 1280px;
-	}
-
-	html, body {
-		background-color: var(--qe-bg) !important;
-		color: var(--qe-text-primary) !important;
-		margin: 0;
-		padding: 0;
-		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif !important;
-		/* 📌 Modern clip allows position:sticky to work 100% reliably */
-		overflow-x: clip !important;
-		max-width: 100vw;
-	}
-
-	* {
-		box-sizing: border-box !important;
-	}
-
-	section, header, footer, div, hr {
-		border-color: transparent !important;
-	}
-</style>
-
-<style>
-	/* 📌 1. STICKY TOP CONTAINER (LOCKED ON SCROLL) */
-	.sticky-top-bar {
-		position: -webkit-sticky !important;
-		position: sticky !important;
-		top: 0 !important;
-		z-index: 1000 !important;
-		width: 100%;
-		background: #071426;
-		box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
-	}
-
-	.market-ticker-wrapper {
-		width: 100%;
-		height: 42px;
-		background: #0B192C;
-		overflow: hidden;
-	}
-
-	.tradingview-widget-container {
-		width: 100%;
-		height: 42px;
-	}
-
-	/* 2. 72px SITE HEADER */
-	.site-header {
-		height: 72px;
-		background: rgba(7, 20, 38, 0.98);
-		backdrop-filter: blur(12px);
-		border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-		position: relative;
-	}
-
-	.header-inner {
-		max-width: var(--qe-max-width);
-		margin: 0 auto;
-		height: 100%;
-		padding: 0 24px;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 16px;
-	}
-
-	.brand-logo {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		text-decoration: none;
-		flex-shrink: 0;
-	}
-
-	.logo-bars {
-		display: flex;
-		align-items: flex-end;
-		gap: 3px;
-		height: 24px;
-	}
-
-	.bar {
-		width: 4px;
-		background: var(--qe-accent);
-		border-radius: 2px;
-	}
-	.bar-1 { height: 14px; opacity: 0.6; }
-	.bar-2 { height: 20px; opacity: 0.85; }
-	.bar-3 { height: 26px; }
-
-	.logo-text {
-		display: flex;
-		flex-direction: column;
-	}
-
-	.logo-name {
-		font-size: 1.25rem;
-		font-weight: 800;
-		color: #ffffff;
-		letter-spacing: -0.02em;
-		line-height: 1.1;
-	}
-
-	.logo-tag {
-		font-size: 8px;
-		color: var(--qe-text-muted);
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-	}
-
-	/* Desktop Navigation: Scrolls smoothly if 15 categories exist without pushing search */
-	.desktop-nav {
-		display: flex;
-		align-items: center;
-		gap: 16px;
-		flex: 1;
-		min-width: 0;
-		overflow-x: auto;
-		white-space: nowrap;
-		scrollbar-width: none;
-		padding: 0 8px;
-	}
-
-	.desktop-nav::-webkit-scrollbar {
-		display: none;
-	}
-
-	.nav-item {
-		font-size: 13px;
-		font-weight: 500;
-		color: var(--qe-text-secondary);
-		text-decoration: none;
-		white-space: nowrap;
-		flex-shrink: 0;
-		transition: color 0.2s;
-	}
-
-	.nav-item:hover,
-	.nav-item.active {
-		color: #ffffff;
-	}
-
-	/* Dropdown Styles for Parent Items */
-	.nav-dropdown {
-		position: relative;
-		flex-shrink: 0;
-	}
-
-	.dropdown-trigger {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		cursor: pointer;
-		color: var(--qe-text-secondary);
-		text-decoration: none;
-		font-size: 13px;
-		white-space: nowrap;
-	}
-
-	.dropdown-trigger:hover {
-		color: #ffffff;
-	}
-
-	.arrow {
-		font-size: 9px;
-		opacity: 0.7;
-	}
-
-	.dropdown-box {
-		display: none;
-		position: absolute;
-		top: calc(100% + 12px);
-		left: 0;
-		background: #10223A;
-		border: 1px solid rgba(255, 255, 255, 0.1);
-		border-radius: 8px;
-		padding: 6px 0;
-		min-width: 220px;
-		box-shadow: 0 15px 35px rgba(0, 0, 0, 0.7);
-		z-index: 1000;
-	}
-
-	.nav-dropdown:hover .dropdown-box {
-		display: block;
-	}
-
-	.dropdown-link {
-		display: block;
-		padding: 8px 16px;
-		font-size: 12px;
-		color: var(--qe-text-secondary);
-		text-decoration: none;
-		white-space: nowrap;
-	}
-
-	.dropdown-link:hover {
-		background: var(--qe-surface-elevated);
-		color: var(--qe-accent);
-	}
-
-	/* Search & Header Right Controls (LOCKED FROM SHRINKING) */
-	.header-right {
-		display: flex;
-		align-items: center;
-		gap: 14px;
-		flex-shrink: 0 !important;
-		margin-left: auto;
-	}
-
-	.search-box-locked {
-		width: 190px !important;
-		flex-shrink: 0 !important;
-	}
-
-	:global(.site-search-input) {
-		width: 100% !important;
-		padding: 7px 12px !important;
-		background: rgba(255, 255, 255, 0.05) !important;
-		border: 1px solid rgba(255, 255, 255, 0.12) !important;
-		border-radius: 6px !important;
-		color: #ffffff !important;
-		font-size: 12px !important;
-		outline: none;
-	}
-
-	.btn-subscribe-header {
-		background: var(--qe-accent);
-		color: #ffffff;
-		font-size: 13px;
-		font-weight: 600;
-		padding: 8px 18px;
-		border-radius: 6px;
-		text-decoration: none;
-		white-space: nowrap;
-		flex-shrink: 0;
-	}
-
-	.btn-admin-header {
-		background: rgba(255, 255, 255, 0.08);
-		color: var(--qe-text-secondary);
-		font-size: 13px;
-		padding: 8px 14px;
-		border-radius: 6px;
-		text-decoration: none;
-	}
-
-	/* Mobile Toggle Button */
-	.mobile-menu-btn {
-		display: none;
-		flex-direction: column;
-		gap: 5px;
-		background: none;
-		border: none;
-		cursor: pointer;
-		padding: 4px;
-	}
-
-	.mobile-menu-btn span {
-		width: 22px;
-		height: 2px;
-		background: #ffffff;
-		border-radius: 2px;
-	}
-
-	/* Mobile Drawer */
-	.mobile-drawer {
-		display: none;
-		position: absolute;
-		top: 100%;
-		left: 0;
-		right: 0;
-		background: var(--qe-surface);
-		border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-		padding: 20px;
-		max-height: 80vh;
-		overflow-y: auto;
-		box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
-	}
-
-	.mobile-drawer.open {
-		display: block;
-	}
-
-	.mobile-search-area {
-		margin-bottom: 16px;
-	}
-
-	.mobile-nav-links {
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-	}
-
-	.mobile-nav-item {
-		font-size: 15px;
-		font-weight: 600;
-		color: #ffffff;
-		text-decoration: none;
-		padding: 6px 0;
-		border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-	}
-
-	.mobile-nav-group {
-		padding: 8px 0;
-		border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-	}
-
-	.mobile-group-title {
-		font-size: 11px;
-		font-weight: 700;
-		text-transform: uppercase;
-		color: var(--qe-accent);
-		margin-bottom: 8px;
-	}
-
-	.mobile-sublinks {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		padding-left: 12px;
-	}
-
-	.mobile-sublink {
-		font-size: 13px;
-		color: var(--qe-text-secondary);
-		text-decoration: none;
-	}
-
-	/* 3. FOOTER */
-	.qe-footer {
-		background: #050E1A;
-		padding: 64px 0 28px;
-		margin-top: 40px;
-	}
-
-	.footer-container {
-		max-width: var(--qe-max-width);
-		margin: 0 auto;
-		padding: 0 24px;
-	}
-
-	.footer-grid {
-		display: grid;
-		grid-template-columns: 2fr 1fr 1fr 1.8fr;
-		gap: 40px;
-		margin-bottom: 48px;
-	}
-
-	.brand-desc {
-		font-size: 13px;
-		line-height: 1.6;
-		color: var(--qe-text-secondary);
-		margin: 16px 0 20px;
-		max-width: 320px;
-	}
-
-	.footer-socials {
-		display: flex;
-		gap: 12px;
-	}
-
-	.social-icon {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 32px;
-		height: 32px;
-		border-radius: 6px;
-		background: rgba(255, 255, 255, 0.05);
-		color: var(--qe-text-secondary);
-		text-decoration: none;
-		transition: all 0.2s;
-	}
-
-	.social-icon:hover {
-		background: var(--qe-accent);
-		color: #ffffff;
-	}
-
-	.col-title {
-		font-size: 13px;
-		font-weight: 700;
-		color: #ffffff;
-		margin: 0 0 18px;
-	}
-
-	.col-links {
-		list-style: none;
-		padding: 0;
-		margin: 0;
-	}
-
-	.col-links li {
-		margin-bottom: 12px;
-	}
-
-	.col-links a {
-		color: var(--qe-text-secondary);
-		text-decoration: none;
-		font-size: 13px;
-		transition: color 0.2s;
-	}
-
-	.col-links a:hover {
-		color: #ffffff;
-	}
-
-	.risk-disclaimer-box {
-		margin-top: 20px;
-		background: rgba(16, 34, 58, 0.7);
-		border: 1px solid rgba(234, 179, 8, 0.35);
-		border-radius: 8px;
-		padding: 14px 16px;
-	}
-
-	.risk-title {
-		font-size: 11px;
-		font-weight: 700;
-		color: #eab308;
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		margin-bottom: 6px;
-	}
-
-	.risk-text {
-		font-size: 11px;
-		color: var(--qe-text-secondary);
-		line-height: 1.5;
-		margin: 0;
-	}
-
-	.footer-bottom-bar {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		padding-top: 24px;
-		border-top: 1px solid rgba(255, 255, 255, 0.05);
-		font-size: 12px;
-		color: var(--qe-text-muted);
-	}
-
-	@media (max-width: 1024px) {
-		.desktop-nav {
-			display: none;
-		}
-		.mobile-menu-btn {
-			display: flex;
-		}
-		.search-box-locked {
-			display: none;
-		}
-		.footer-grid {
-			grid-template-columns: 1fr 1fr;
-			gap: 32px;
-		}
-	}
-
-	@media (max-width: 640px) {
-		.footer-grid {
-			grid-template-columns: 1fr;
-		}
-		.footer-bottom-bar {
-			flex-direction: column;
-			gap: 12px;
-			text-align: center;
-		}
-	}
-</style>
