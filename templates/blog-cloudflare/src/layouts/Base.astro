@@ -981,27 +981,31 @@ const isLoggedIn = !!Astro.locals.user;
 				color: var(--qe-accent-hover);
 			}
 		
-			main code {
-				background: rgba(255, 255, 255, 0.1);
-				color: #ffffff;
-				padding: 2px 6px;
-				border-radius: 4px;
-				font-family: var(--font-mono);
-				font-size: 0.9em;
-			}
+		/* Style inline code snippets to match the dark theme */
+		main code {
+			background: rgba(255, 255, 255, 0.08) !important; /* Subtle dark transparent background */
+			color: var(--qe-accent) !important; /* Brand blue text for visibility */
+			padding: 2px 6px;
+			border-radius: 4px;
+			font-family: var(--font-mono);
+			font-size: 0.9em;
+			border: 1px solid rgba(255, 255, 255, 0.1); /* Subtle border */
+		}
+	
+		main pre {
+			background: #050E1A !important; /* Solid deep navy for code blocks */
+			border: 1px solid rgba(255, 255, 255, 0.1);
+			padding: 16px;
+			border-radius: 8px;
+			overflow-x: auto;
+		}
 		
-			main pre {
-				background: #050E1A;
-				border: 1px solid rgba(255, 255, 255, 0.1);
-				padding: 16px;
-				border-radius: 8px;
-				overflow-x: auto;
-			}
-			
-			main pre code {
-				background: transparent;
-				padding: 0;
-			}
+		main pre code {
+			background: transparent !important; /* Remove the inline background inside code blocks */
+			border: none !important;
+			padding: 0;
+			color: var(--qe-text-primary) !important; /* Standard white text inside code blocks */
+		}
 		
 			/* ========================================================= */
 			/* 📱 RESPONSIVE                                              */
