@@ -1033,7 +1033,34 @@ const isLoggedIn = !!Astro.locals.user;
 					gap: var(--spacing-6);
 				}
 			}
-		
+				/* ========================================================= */
+		/* 🎯 OVERRIDE EMDASH INLINE CODE BACKGROUNDS                 */
+		/* ========================================================= */
+		.article-content code,
+		.prose code,
+		main code {
+			background-color: rgba(22, 136, 248, 0.15) !important; /* Subtle brand blue transparent background */
+			color: #38bdf8 !important; /* Bright blue text */
+			border: 1px solid rgba(22, 136, 248, 0.3) !important; /* Subtle blue border */
+			border-radius: 4px !important;
+			padding: 2px 6px !important;
+			font-family: var(--font-mono) !important;
+			font-size: 0.9em !important;
+			display: inline-block;
+			vertical-align: baseline;
+			line-height: 1.2;
+		}
+
+		/* Reset the inline code styling when it's inside a multi-line pre block */
+		.article-content pre code,
+		.prose pre code,
+		main pre code {
+			background-color: transparent !important;
+			color: var(--qe-text-primary) !important;
+			border: none !important;
+			padding: 0 !important;
+			display: block;
+		}
 			@media (max-width: 640px) {
 				.footer-grid {
 					grid-template-columns: 1fr;
