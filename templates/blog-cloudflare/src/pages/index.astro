@@ -77,15 +77,7 @@ function getCategoryPosts(categoryLabel, limit = POSTS_LIMIT) {
 		.replace(/[^a-z0-9]+/g, "-")
 		.replace(/^-+|-+$/g, "");
 
-	let matched = null;
-	for (const [slugKey] of postsByCategorySlug) {
-		if (slugKey === target || slugKey.includes(target)) {
-			matched = slugKey;
-			break;
-		}
-	}
-
-	const raw = matched ? postsByCategorySlug.get(matched) : [];
+	const raw = postsByCategorySlug.get(target) ?? [];
 	return raw
 		.sort(
 			(a, b) =>
