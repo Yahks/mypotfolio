@@ -224,19 +224,37 @@ const isLoggedIn = !!Astro.locals.user;
 			.article-content code,
 			p code,
 			li code {
-				background-color: #10223A !important; /* Dark navy card background */
+				background-color: #10223A !important;
 				background: #10223A !important;
-				color: #38bdf8 !important;            /* High-contrast cyan text */
-				-webkit-text-fill-color: #38bdf8 !important; /* Overrides iOS Safari default text fill */
+				color: #38bdf8 !important;
+				-webkit-text-fill-color: #38bdf8 !important;
 				border: 1px solid rgba(56, 189, 248, 0.35) !important;
 				border-radius: 4px !important;
-				padding: 2px 6px !important;
+				padding: 1px 5px !important;
 				font-family: var(--font-mono, monospace) !important;
-				font-size: 0.88em !important;
-				display: inline-block !important;
-				vertical-align: middle !important;
-				line-height: 1.25 !important;
+				font-size: 0.85em !important;
+				/* 📌 Allows natural inline text flow so words like 'an' and 'with' wrap naturally */
+				display: inline !important;
+				word-break: break-word !important;
+				overflow-wrap: break-word !important;
+				white-space: normal !important;
+				box-decoration-break: clone !important;
+				-webkit-box-decoration-break: clone !important;
 				box-shadow: none !important;
+			}
+
+			/* Pre blocks (multiline code blocks) reset */
+			pre code,
+			main pre code,
+			.article-content pre code {
+				background: transparent !important;
+				background-color: transparent !important;
+				border: none !important;
+				color: #f8fafc !important;
+				-webkit-text-fill-color: #f8fafc !important;
+				padding: 0 !important;
+				display: block !important;
+				white-space: pre !important;
 			}
 
 			/* Pre blocks (multiline code blocks) reset */
@@ -276,17 +294,20 @@ const isLoggedIn = !!Astro.locals.user;
 		box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
 	}
 
-	.market-ticker-wrapper {
+.market-ticker-wrapper {
 		width: 100%;
-		height: 42px;
+		height: 46px !important;
+		min-height: 46px !important;
 		background: #0B192C;
 		overflow: hidden;
 		border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+		display: flex;
+		align-items: center;
 	}
 
 	.tradingview-widget-container {
 		width: 100%;
-		height: 42px;
+		height: 46px !important;
 	}
 
 	/* ========================================================= */
@@ -1064,16 +1085,56 @@ const isLoggedIn = !!Astro.locals.user;
 	/* ========================================================= */
 	/* 📱 RESPONSIVE                                              */
 	/* ========================================================= */
+	/* ========================================================= */
+	/* 📱 BULLETPROOF MOBILE HEADER & HAMBURGER (ALL PHONES)     */
+	/* ========================================================= */
 	@media (max-width: 1024px) {
+		.header-inner {
+			padding: 0 16px !important;
+		}
+
 		.desktop-nav {
-			display: none;
+			display: none !important;
 		}
-		.mobile-menu-btn {
-			display: flex;
-		}
+
 		.search-box-locked {
-			display: none;
+			display: none !important;
 		}
+
+		.header-right {
+			gap: 10px !important;
+			margin-left: auto !important;
+		}
+
+		/* Hide bulky desktop button on small screens so hamburger NEVER gets pushed off */
+		.btn-subscribe-header,
+		.btn-admin-header {
+			display: none !important;
+		}
+
+		/* Prominent, easy-to-tap Hamburger Button */
+		.mobile-menu-btn {
+			display: flex !important;
+			flex-direction: column !important;
+			justify-content: center !important;
+			align-items: center !important;
+			width: 38px !important;
+			height: 38px !important;
+			border-radius: 6px !important;
+			background: rgba(255, 255, 255, 0.08) !important;
+			border: 1px solid rgba(255, 255, 255, 0.12) !important;
+			cursor: pointer !important;
+			flex-shrink: 0 !important;
+		}
+
+		.mobile-menu-btn span {
+			width: 20px;
+			height: 2px;
+			background: #ffffff;
+			border-radius: 2px;
+			margin: 2px 0;
+		}
+
 		.footer-grid {
 			grid-template-columns: 1fr 1fr;
 			gap: 32px;
@@ -1088,6 +1149,21 @@ const isLoggedIn = !!Astro.locals.user;
 		}
 	}
 
+	@media (max-width: 640px) {
+		.brand-logo .logo-tag {
+			display: none; /* Keeps logo compact on small 375px screens */
+		}
+
+		.footer-grid {
+			grid-template-columns: 1fr;
+		}
+
+		.footer-bottom-bar {
+			flex-direction: column;
+			gap: 12px;
+			text-align: center;
+		}
+	}
 	@media (max-width: 640px) {
 		.footer-grid {
 			grid-template-columns: 1fr;
