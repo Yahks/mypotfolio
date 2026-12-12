@@ -966,6 +966,62 @@ const isLoggedIn = !!Astro.locals.user;
 					gap: 32px;
 				}
 			}
+	/* ========================================================= */
+	/* 📝 ARTICLE CONTENT & PROSE TYPOGRAPHY (DARK MODE FIX)      */
+	/* ========================================================= */
+			main {
+				color: var(--qe-text-primary);
+			}
+		
+			main p, 
+			main li, 
+			main ul, 
+			main ol,
+			main span:not(.card-category-pill):not(.badge-mixed) {
+				color: var(--qe-text-primary);
+			}
+		
+			main h1, 
+			main h2, 
+			main h3, 
+			main h4, 
+			main h5, 
+			main h6 {
+				color: #ffffff;
+			}
+		
+			main a {
+				color: var(--qe-accent);
+				text-decoration: underline;
+				text-underline-offset: 4px;
+			}
+		
+			main a:hover {
+				color: var(--qe-accent-hover);
+			}
+		
+			/* Style inline code snippets so they look like the ones in your screenshot */
+			main code {
+				background: rgba(255, 255, 255, 0.1);
+				color: #ffffff;
+				padding: 2px 6px;
+				border-radius: 4px;
+				font-family: var(--font-mono);
+				font-size: 0.9em;
+			}
+		
+			main pre {
+				background: #050E1A;
+				border: 1px solid rgba(255, 255, 255, 0.1);
+				padding: 16px;
+				border-radius: 8px;
+				overflow-x: auto;
+			}
+			
+			main pre code {
+				background: transparent;
+				padding: 0;
+			}
 		
 			@media (max-width: 768px) {
 				.newsletter-card {
