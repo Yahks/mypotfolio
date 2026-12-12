@@ -288,7 +288,14 @@ const isLoggedIn = !!Astro.locals.user;
 								<img src={siteLogo.url} alt={siteLogo.alt || siteTitle} class="footer-logo-img" />
 							) : (
 								<>
-									<div class="logo-bars">...</div>
+									<div class="logo-bars">
+										<div class="logo-bars">
+											<span class="bar bar-1"></span>
+											<span class="bar bar-2"></span>
+											<span class="bar bar-3"></span>
+										</div>
+
+                                    </div>
 									<div class="logo-text">
 										<span class="logo-name">{siteTitle || "QuantEdge"}</span>
 										<span class="logo-tag">Research. Evidence. Performance.</span>
@@ -343,11 +350,6 @@ const isLoggedIn = !!Astro.locals.user;
 				<div class="footer-bottom-bar">
 					<div>© 2026 {siteTitle || "QuantEdge"}. All rights reserved.</div>
 					<div class="footer-bottom-right">
-						<div class="theme-switcher">
-							<button data-theme="light" aria-label="Light mode">...</button>
-							<button data-theme="dark" aria-label="Dark mode">...</button>
-							<button data-theme="system" aria-label="System theme">...</button>
-						</div>
 					</div>
 				</div>
 			</div>
