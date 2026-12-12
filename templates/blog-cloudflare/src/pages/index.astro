@@ -101,23 +101,23 @@ function getCategoryPosts(categoryLabel, limit = POSTS_LIMIT) {
 // =========================================================
 const latestResearch = getCategoryPosts("Latest Research").length > 0 
 	? getCategoryPosts("Latest Research") 
-	: posts.slice(0, 4).map(toCard);
+	
 
 const performanceOverview = getCategoryPosts("Performance Overview").length > 0
 	? getCategoryPosts("Performance Overview")
-	: posts.slice(1, 5).map(toCard);
+
 
 const strategyAutopsies = getCategoryPosts("Strategy Autopsies").length > 0
 	? getCategoryPosts("Strategy Autopsies")
-	: posts.slice(0, 3).map(toCard);
+
 
 const strategyLibrary = getCategoryPosts("Strategy Library").length > 0
 	? getCategoryPosts("Strategy Library")
-	: posts.slice(2, 7).map(toCard);
+
 
 const newsPosts = getCategoryPosts("News").length > 0 
 	? getCategoryPosts("News") 
-	: posts.slice(0, 4).map(toCard);
+	
 
 // Hero metrics from real data
 const totalResearchArticles = posts.length;
